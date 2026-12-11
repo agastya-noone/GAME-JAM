@@ -7,6 +7,10 @@ export class Controls {
     this.abilityRequested = false;
     this.timelineSwitchRequested = false;
     this.interactRequested = false;
+    this.movement = { x: 0, z: 0 };
+    this.look = { x: 0, y: 0 };
+    this.enabled = false;
+    this.interactionBlocked = false;
     this.canvas = canvas;
     this.onPointerLockChange = onPointerLockChange;
 
@@ -20,13 +24,17 @@ export class Controls {
     document.addEventListener("mousemove", this.handleMouseMove);
     document.addEventListener("pointerlockchange", this.handlePointerLockChange);
     canvas.addEventListener("click", () => {
-      if (document.pointerLockElement !== canvas) {
+      if (this.enabled && document.pointerLockElement !== canvas) {
         canvas.requestPointerLock();
       }
     });
   }
 
   handleKeyDown(event) {
+    if (!this.enabled) {
+      return;
+    }
+
     const key = event.key.toLowerCase();
     if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright", "f"].includes(key)) {
       event.preventDefault();
@@ -52,10 +60,34 @@ export class Controls {
   }
 
   handleMouseMove(event) {
-    if (document.pointerLockElement === this.canvas) {
+    if (this.enabled && document.pointerLockElement === this.canvas) {
       this.lookX += event.movementX;
       this.lookY += event.movementY;
     }
+  }
+
+  enable() {
+    this.clearInput();
+    this.enabled = true;
+  }
+
+  clearInput() {
+    this.keys.clear();
+    this.lookX = 0;
+    this.lookY = 0;
+    this.jumpRequested = false;
+    this.abilityRequested = false;
+    this.timelineSwitchRequested = false;
+    this.interactRequested = false;
+    this.interactionBlocked = false;
+  }
+
+  beginFrame() {
+    this.interactionBlocked = false;
+  }
+
+  blockInteraction() {
+    this.interactionBlocked = true;
   }
 
   handlePointerLockChange() {
@@ -63,39 +95,76 @@ export class Controls {
   }
 
   getMovement() {
+    if (!this.enabled) {
+      this.movement.x = 0;
+      this.movement.z = 0;
+      return this.movement;
+    }
+
     const x = Number(this.keys.has("d") || this.keys.has("arrowright")) -
       Number(this.keys.has("a") || this.keys.has("arrowleft"));
     const z = Number(this.keys.has("w") || this.keys.has("arrowup")) -
       Number(this.keys.has("s") || this.keys.has("arrowdown"));
-    return { x, z };
+    this.movement.x = x;
+    this.movement.z = z;
+    return this.movement;
   }
 
   consumeLook() {
-    const look = { x: this.lookX, y: this.lookY };
+    if (!this.enabled) {
+      this.lookX = 0;
+      this.lookY = 0;
+      this.look.x = 0;
+      this.look.y = 0;
+      return this.look;
+    }
+
+    this.look.x = this.lookX;
+    this.look.y = this.lookY;
     this.lookX = 0;
     this.lookY = 0;
-    return look;
+    return this.look;
   }
 
   consumeJump() {
+    if (!this.enabled) {
+      this.jumpRequested = false;
+      return false;
+    }
+
     const requested = this.jumpRequested;
     this.jumpRequested = false;
     return requested;
   }
 
   consumeInteract() {
+    if (!this.enabled) {
+      this.interactRequested = false;
+      return false;
+    }
+
     const requested = this.interactRequested;
     this.interactRequested = false;
     return requested;
   }
 
   consumeAbility() {
+    if (!this.enabled) {
+      this.abilityRequested = false;
+      return false;
+    }
+
     const requested = this.abilityRequested;
     this.abilityRequested = false;
     return requested;
   }
 
   consumeTimelineSwitch() {
+    if (!this.enabled) {
+      this.timelineSwitchRequested = false;
+      return false;
+    }
+
     const requested = this.timelineSwitchRequested;
     this.timelineSwitchRequested = false;
     return requested;
@@ -106,6 +175,9 @@ export class Controls {
   }
 
   isKeyDown(key) {
-    return this.keys.has(key.toLowerCase());
+    const normalizedKey = key.toLowerCase();
+    return this.enabled &&
+      !(normalizedKey === "e" && this.interactionBlocked) &&
+      this.keys.has(normalizedKey);
   }
 }

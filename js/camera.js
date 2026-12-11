@@ -9,6 +9,9 @@ export class FollowCamera {
     this.mouseSensitivity = 0.0025;
     this.distance = 7.2;
     this.lookHeight = 1.25;
+    this.focus = new THREE.Vector3();
+    this.desiredPosition = new THREE.Vector3();
+    this.forward = new THREE.Vector3();
   }
 
   rotate(horizontal, vertical) {
@@ -21,15 +24,15 @@ export class FollowCamera {
   }
 
   getForward() {
-    return new THREE.Vector3(-Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    return this.forward.set(-Math.sin(this.yaw), 0, Math.cos(this.yaw));
   }
 
   update(deltaTime) {
-    const focus = this.target.position.clone();
+    const focus = this.focus.copy(this.target.position);
     focus.y += this.lookHeight;
 
     const horizontalDistance = Math.cos(this.pitch) * this.distance;
-    const desiredPosition = new THREE.Vector3(
+    const desiredPosition = this.desiredPosition.set(
       focus.x + Math.sin(this.yaw) * horizontalDistance,
       focus.y + Math.sin(this.pitch) * this.distance,
       focus.z - Math.cos(this.yaw) * horizontalDistance

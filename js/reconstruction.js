@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 const MAGNETIC_CORE_ID = "magnetic-core";
+const RELAY_SERVO_ID = "relay-servo";
 
 function makeBox(width, height, depth, material) {
   const mesh = new THREE.Mesh(
@@ -71,12 +72,22 @@ export function createMagneticArmAttachment() {
 }
 
 export class Reconstruction {
-  constructor(robot, inventory, controls, station, elements) {
+  constructor(
+    robot,
+    inventory,
+    controls,
+    station,
+    elements,
+    canEquip = () => true,
+    audio = null
+  ) {
     this.robot = robot;
     this.inventory = inventory;
     this.controls = controls;
     this.station = station;
     this.elements = elements;
+    this.canEquip = canEquip;
+    this.audio = audio;
     this.isEquipped = false;
     this.wasInteractHeld = false;
     this.robotPosition = new THREE.Vector3();
@@ -99,27 +110,39 @@ export class Reconstruction {
       return;
     }
 
+    const hasRelayServo = this.inventory.has(RELAY_SERVO_ID);
+    const hasMagneticCore = this.inventory.has(MAGNETIC_CORE_ID);
+    const canEquipNow = this.canEquip();
     this.elements.requirement.textContent = this.isEquipped
       ? "MAGNETIC ARM INSTALLED"
-      : this.inventory.has(MAGNETIC_CORE_ID)
-        ? "MAGNETIC CORE FRAGMENT  ·  AVAILABLE"
-        : "REQUIRES  ·  MAGNETIC CORE FRAGMENT";
+      : !canEquipNow
+        ? "COMPLETE THE CURRENT OBJECTIVE FIRST"
+        : hasRelayServo
+          ? "RELAY SERVO  ·  AVAILABLE FOR RETROFIT"
+          : hasMagneticCore
+            ? "MAGNETIC CORE FRAGMENT  ·  AVAILABLE"
+            : "REQUIRES  ·  RELAY SERVO OR MAGNETIC CORE";
     this.elements.prompt.textContent = this.isEquipped
       ? "This upgrade is already equipped"
-      : this.inventory.has(MAGNETIC_CORE_ID)
-        ? "Press E to reconstruct the Magnetic Arm"
-        : "Recover a Magnetic Core Fragment first";
+      : !canEquipNow
+        ? "Finish the current objective before reconstructing"
+        : hasRelayServo || hasMagneticCore
+          ? "Press E to reconstruct the Magnetic Arm"
+          : "Recover a Relay Servo or Magnetic Core first";
 
-    if (pressedThisFrame && !this.isEquipped) {
+    if (pressedThisFrame && !this.isEquipped && canEquipNow) {
       this.equipMagneticArm();
     }
   }
 
   equipMagneticArm() {
-    if (this.isEquipped || !this.inventory.has(MAGNETIC_CORE_ID)) {
+    if (this.isEquipped || !this.canEquip()) {
       return false;
     }
-    if (!this.inventory.remove(MAGNETIC_CORE_ID)) {
+    const componentId = this.inventory.has(RELAY_SERVO_ID)
+      ? RELAY_SERVO_ID
+      : MAGNETIC_CORE_ID;
+    if (!this.inventory.remove(componentId)) {
       return false;
     }
 
@@ -128,6 +151,7 @@ export class Reconstruction {
     this.elements.upgradeName.textContent = "MAGNETIC ARM";
     this.elements.requirement.textContent = "MAGNETIC ARM INSTALLED";
     this.elements.prompt.textContent = "Reconstruction complete";
+    this.audio?.play("equip");
     return true;
   }
 }

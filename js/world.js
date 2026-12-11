@@ -3,29 +3,57 @@ import * as THREE from "three";
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const BEAM = new THREE.CylinderGeometry(0.5, 0.5, 1, 7);
 const UNIT_SPHERE = new THREE.SphereGeometry(1, 8, 6);
+const CYLINDER_GEOMETRIES = new Map([
+  [8, new THREE.CylinderGeometry(0.5, 0.5, 1, 8)]
+]);
+
+function getCylinderGeometry(sides) {
+  if (!CYLINDER_GEOMETRIES.has(sides)) {
+    CYLINDER_GEOMETRIES.set(
+      sides,
+      new THREE.CylinderGeometry(0.5, 0.5, 1, sides)
+    );
+  }
+  return CYLINDER_GEOMETRIES.get(sides);
+}
 
 function addBox(
   parent, width, height, depth, x, y, z, material,
-  rotationY = 0, rotationX = 0, rotationZ = 0, castsShadow = true
+  rotationY = 0, rotationX = 0, rotationZ = 0, castsShadow = false
 ) {
   const mesh = new THREE.Mesh(BOX, material);
   mesh.position.set(x, y, z);
   mesh.scale.set(width, height, depth);
   mesh.rotation.set(rotationX, rotationY, rotationZ);
   mesh.castShadow = castsShadow;
-  mesh.receiveShadow = true;
+  mesh.receiveShadow = castsShadow;
+  parent.add(mesh);
+  return mesh;
+}
+
+function addBoxInstances(parent, material, entries) {
+  const mesh = new THREE.InstancedMesh(BOX, material, entries.length);
+  const transform = new THREE.Object3D();
+  entries.forEach((entry, index) => {
+    transform.position.set(...entry.position);
+    transform.rotation.set(...entry.rotation);
+    transform.scale.set(...entry.scale);
+    transform.updateMatrix();
+    mesh.setMatrixAt(index, transform.matrix);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.computeBoundingSphere();
   parent.add(mesh);
   return mesh;
 }
 
 function addCylinder(parent, radius, height, x, y, z, material, sides = 8) {
-  const mesh = new THREE.Mesh(
-    sides === 8 ? new THREE.CylinderGeometry(0.5, 0.5, 1, 8) : BEAM,
-    material
-  );
+  const mesh = new THREE.Mesh(getCylinderGeometry(sides), material);
   mesh.position.set(x, y, z);
   mesh.scale.set(radius * 2, height, radius * 2);
-  mesh.castShadow = true;
+  mesh.castShadow = false;
   parent.add(mesh);
   return mesh;
 }
@@ -39,7 +67,7 @@ function addBeam(parent, start, end, radius, material) {
     new THREE.Vector3(0, 1, 0),
     direction.normalize()
   );
-  mesh.castShadow = true;
+  mesh.castShadow = false;
   parent.add(mesh);
   return mesh;
 }
@@ -99,6 +127,25 @@ function createMaterials() {
       emissive: 0x25bcb1,
       emissiveIntensity: 2.3,
       roughness: 0.3
+    }),
+    soil: new THREE.MeshStandardMaterial({
+      color: 0x493c30,
+      roughness: 0.98
+    }),
+    bark: new THREE.MeshStandardMaterial({
+      color: 0x514537,
+      roughness: 0.94
+    }),
+    leaves: new THREE.MeshStandardMaterial({
+      color: 0x526d49,
+      roughness: 0.9
+    }),
+    water: new THREE.MeshStandardMaterial({
+      color: 0x467c72,
+      emissive: 0x16453e,
+      emissiveIntensity: 0.3,
+      roughness: 0.28,
+      metalness: 0.12
     })
   };
 }
@@ -115,7 +162,8 @@ function buildFactoryShell(scene, materials, x, z, width, depth, height, variant
       addBox(
         scene, 1.1, columnHeight, 1.1,
         x + sideX * cornerX, columnHeight / 2 + 0.5, z + sideZ * cornerZ,
-        sideX === sideZ ? paleConcrete : concrete
+        sideX === sideZ ? paleConcrete : concrete,
+        0, 0, 0, true
       );
     }
   }
@@ -136,7 +184,7 @@ function buildFactoryShell(scene, materials, x, z, width, depth, height, variant
   addBox(
     scene, width * 0.62, 0.65, depth * 0.48,
     roofX, height + 0.65, z - depth * 0.12, rust,
-    variant % 2 ? -0.08 : 0.12, 0, variant % 2 ? 0.04 : -0.06
+    variant % 2 ? -0.08 : 0.12, 0, variant % 2 ? 0.04 : -0.06, true
   );
   addBeam(
     scene,
@@ -259,7 +307,9 @@ function buildTower(scene, materials, x, z, height, lean) {
 function addRubbleInstances(scene, materials, random) {
   const patches = [
     [-42, -27, 12], [39, -12, 11], [-51, 15, 13], [47, 33, 12],
-    [-46, 49, 12], [52, 68, 12], [-38, 83, 10], [39, 97, 9]
+    [-46, 49, 12], [52, 68, 12], [-38, 83, 10], [39, 97, 9],
+    [-18, 18, 8], [19, 40, 8], [-18, 52, 8],
+    [19, 70, 8], [-18, 84, 8], [19, 101, 8]
   ];
   const rocks = [];
   const metalScrap = [];
@@ -559,7 +609,7 @@ function createSalvageables(scene, materials) {
 function createUpgradeStation(scene, materials) {
   const { darkMetal, metal, rust } = materials;
   const station = new THREE.Group();
-  station.position.set(-6.8, 0, 1.5);
+  station.position.set(-4, 0, 86);
   scene.add(station);
 
   addBox(station, 3.8, 0.45, 2.8, 0, 0.23, 0, darkMetal);
@@ -620,6 +670,7 @@ function createMagneticTargets(scene, materials) {
       emissiveIntensity: 0.12,
       roughness: 0.3
     });
+    const ownedGeometries = [];
     addBox(group, 1.5, 0.2, 1.1, 0, 0.18, 0, materials.darkMetal);
 
     if (index % 2 === 0) {
@@ -633,8 +684,10 @@ function createMagneticTargets(scene, materials) {
         materials.metal
       );
     } else {
+      const drumGeometry = new THREE.CylinderGeometry(0.42, 0.5, 0.72, 7);
+      ownedGeometries.push(drumGeometry);
       const drum = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.5, 0.72, 7),
+        drumGeometry,
         materials.metal
       );
       drum.position.set(0, 0.55, 0);
@@ -650,11 +703,73 @@ function createMagneticTargets(scene, materials) {
       componentName: "Ferrous Scrap",
       group,
       highlightMaterial,
+      ownedGeometries,
       collected: false
     });
   });
 
   return targets;
+}
+
+function createExitGate(scene, materials) {
+  const gateGroup = new THREE.Group();
+  gateGroup.position.set(5, 0, 106);
+  scene.add(gateGroup);
+
+  const gateWidth = 18;
+  const gateHeight = 5.8;
+  addBox(gateGroup, gateWidth, 0.5, 0.8, 0, 0.25, 0, materials.darkMetal);
+  addBox(gateGroup, 0.7, gateHeight, 0.8, -8.65, gateHeight / 2, 0, materials.darkMetal);
+  addBox(gateGroup, 0.7, gateHeight, 0.8, 8.65, gateHeight / 2, 0, materials.darkMetal);
+  addBox(gateGroup, gateWidth, 0.7, 0.8, 0, gateHeight - 0.35, 0, materials.rust);
+  const gateBars = [];
+  for (let index = -7; index <= 7; index += 1) {
+    gateBars.push({
+      position: [index * 1.1, gateHeight / 2, 0],
+      rotation: [0, 0, 0],
+      scale: [0.2, gateHeight - 1, 0.32]
+    });
+  }
+  addBoxInstances(gateGroup, materials.metal, gateBars);
+
+  const gate = {
+    group: gateGroup,
+    center: gateGroup.position.clone(),
+    halfWidth: 9,
+    depth: 0.8,
+    height: gateHeight,
+    open: false
+  };
+
+  const latchGroup = new THREE.Group();
+  latchGroup.position.set(5, 2.5, 105.45);
+  scene.add(latchGroup);
+  const highlightMaterial = new THREE.MeshStandardMaterial({
+    color: 0x8ff7e9,
+    emissive: 0x25bcb1,
+    emissiveIntensity: 0.08,
+    roughness: 0.28,
+    metalness: 0.5
+  });
+  addBox(latchGroup, 0.9, 0.7, 0.35, 0, 0, 0, materials.darkMetal);
+  addBox(latchGroup, 0.28, 0.52, 0.42, 0, 0, -0.2, highlightMaterial);
+  addSphere(latchGroup, 0.16, 0, 0, -0.48, highlightMaterial);
+
+  const latch = {
+    id: "exit-gate-latch",
+    componentName: "Gate Latch",
+    group: latchGroup,
+    highlightMaterial,
+    collected: false,
+    available: false,
+    isExitGateLatch: true,
+    onCollected: () => {
+      gate.open = true;
+      gateGroup.visible = false;
+    }
+  };
+
+  return { gate, latch };
 }
 
 function createChronoAnchor(scene, materials) {
@@ -664,6 +779,13 @@ function createChronoAnchor(scene, materials) {
 
   addBox(anchor, 2.8, 0.35, 2.4, 0, 0.18, 0, materials.darkMetal);
   addBox(anchor, 2.3, 0.2, 1.9, 0, 0.44, 0, materials.metal);
+  const fieldRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1.04, 0.045, 5, 16),
+    materials.energy
+  );
+  fieldRing.rotation.x = Math.PI / 2;
+  fieldRing.position.y = 0.58;
+  anchor.add(fieldRing);
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(0.82, 0.12, 6, 12),
     materials.rust
@@ -721,10 +843,7 @@ function createPowerGrid(scene, materials) {
       roughness: 0.3
     });
     addSphere(scene, 0.22, x, y, z, lampMaterial);
-    const light = new THREE.PointLight(0x42e2d7, 0, 11);
-    light.position.set(x, y, z);
-    scene.add(light);
-    indicators.push({ material: lampMaterial, light });
+    indicators.push({ material: lampMaterial });
   }
 
   return { cableMaterial, indicators };
@@ -807,6 +926,672 @@ function createFutureSalvage(scene) {
   };
 }
 
+function createRelayClue(scene, materials) {
+  const group = new THREE.Group();
+  group.position.set(3.2, 0, 7.3);
+  scene.add(group);
+
+  const grateSize = { width: 2.2, depth: 1.7 };
+  addBox(group, grateSize.width, 0.12, grateSize.depth, 0, 0.06, 0, materials.darkMetal);
+  addBox(group, 1.65, 0.035, 1.2, 0, 0.015, 0, materials.rust);
+
+  for (let index = -2; index <= 2; index += 1) {
+    addBox(group, 0.075, 0.09, 1.45, index * 0.34, 0.17, 0, materials.metal);
+  }
+  for (const side of [-1, 1]) {
+    addBox(
+      group, grateSize.width, 0.1, 0.12,
+      0, 0.17, side * (grateSize.depth / 2 - 0.08), materials.rust
+    );
+  }
+
+  const sign = new THREE.Group();
+  sign.position.set(1.28, 0, 0);
+  addBox(sign, 0.12, 1.15, 0.12, 0, 0.57, 0, materials.darkMetal);
+  addBox(sign, 1.35, 0.82, 0.12, 0, 1.14, 0, materials.rust);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 320;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#182626";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.strokeStyle = "#8ce8dc";
+  context.lineWidth = 8;
+  context.strokeRect(12, 12, canvas.width - 24, canvas.height - 24);
+  context.fillStyle = "#e9c28f";
+  context.font = "bold 42px Arial";
+  context.fillText("SHIFT NOTE", 32, 75);
+  context.fillStyle = "#d6e7dc";
+  context.font = "bold 38px Arial";
+  context.fillText("FUSE SLIPPED", 32, 155);
+  context.fillText("THROUGH GRATE", 32, 210);
+  context.fillStyle = "#8ce8dc";
+  context.font = "26px Arial";
+  context.fillText("RELAY SERVICE · BAY 01", 32, 270);
+
+  const noteTexture = new THREE.CanvasTexture(canvas);
+  noteTexture.colorSpace = THREE.SRGBColorSpace;
+  const noteFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.22, 0.72),
+    new THREE.MeshBasicMaterial({
+      map: noteTexture,
+      side: THREE.DoubleSide
+    })
+  );
+  noteFace.position.set(0, 1.14, -0.067);
+  noteFace.rotation.y = Math.PI;
+  sign.add(noteFace);
+  group.add(sign);
+
+  return { group, noteTexture };
+}
+
+function createWorkerRemnants(scene, materials) {
+  const remnants = new THREE.Group();
+  remnants.position.set(-4.3, 0, 8.1);
+  scene.add(remnants);
+
+  addBox(remnants, 1.25, 0.62, 0.82, 0, 0.34, 0, materials.darkMetal, 0.08);
+  addBox(remnants, 1.32, 0.12, 0.88, 0, 0.72, 0, materials.rust, 0.08);
+  addBox(remnants, 0.1, 0.34, 0.08, 0, 0.89, 0.36, materials.metal);
+  addBeam(
+    remnants,
+    new THREE.Vector3(-0.4, 0.81, 0.37),
+    new THREE.Vector3(0.4, 0.81, 0.37),
+    0.045,
+    materials.metal
+  );
+
+  const hardHat = new THREE.Group();
+  hardHat.position.set(0.92, 0.08, 0.24);
+  addCylinder(hardHat, 0.2, 0.07, 0, 0.05, 0, materials.rust, 7);
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(0.17, 7, 5, 0, Math.PI * 2, 0, Math.PI / 2),
+    materials.paleConcrete
+  );
+  dome.position.y = 0.08;
+  hardHat.add(dome);
+  remnants.add(hardHat);
+
+  addCylinder(remnants, 0.1, 0.2, -0.78, 0.12, 0.52, materials.metal, 7);
+  return remnants;
+}
+
+function createRelayFuse(scene, materials, position) {
+  const group = new THREE.Group();
+  group.position.copy(position);
+
+  const ceramic = new THREE.MeshStandardMaterial({
+    color: 0xb9c6b8,
+    roughness: 0.45,
+    metalness: 0.18
+  });
+  addBox(group, 0.48, 0.2, 0.22, 0, 0, 0, ceramic);
+  addBox(group, 0.09, 0.25, 0.26, -0.25, 0, 0, materials.metal);
+  addBox(group, 0.09, 0.25, 0.26, 0.25, 0, 0, materials.metal);
+  addBox(group, 0.15, 0.13, 0.23, 0, 0, 0, materials.energy);
+  group.visible = false;
+  scene.add(group);
+  return group;
+}
+
+function createSeedEvent(scene, materials) {
+  const waterPipe = new THREE.Group();
+  waterPipe.position.set(-12.5, 0, 66.3);
+  scene.add(waterPipe);
+  addBeam(
+    waterPipe,
+    new THREE.Vector3(-2, 0.72, 0),
+    new THREE.Vector3(-0.2, 0.72, 0),
+    0.25,
+    materials.darkMetal
+  );
+  addBeam(
+    waterPipe,
+    new THREE.Vector3(0.35, 0.72, 0),
+    new THREE.Vector3(2.2, 0.72, 0),
+    0.25,
+    materials.rust
+  );
+  addBeam(
+    waterPipe,
+    new THREE.Vector3(0.15, 0.72, 0),
+    new THREE.Vector3(0.15, 0.18, 0.45),
+    0.18,
+    materials.metal
+  );
+
+  const puddle = new THREE.Mesh(
+    new THREE.CircleGeometry(0.65, 8),
+    materials.water
+  );
+  puddle.rotation.x = -Math.PI / 2;
+  puddle.position.set(0.45, 0.025, 0.7);
+  waterPipe.add(puddle);
+
+  const soilPatch = new THREE.Group();
+  soilPatch.position.set(-8, 0, 66.8);
+  scene.add(soilPatch);
+  const soil = new THREE.Mesh(
+    new THREE.CircleGeometry(1.25, 8),
+    materials.soil
+  );
+  soil.rotation.x = -Math.PI / 2;
+  soil.position.y = 0.035;
+  soilPatch.add(soil);
+  addBox(soilPatch, 0.12, 0.16, 1.8, -1.02, 0.08, 0, materials.rust);
+  addBox(soilPatch, 0.12, 0.16, 1.8, 1.02, 0.08, 0, materials.rust);
+
+  const seedGroup = new THREE.Group();
+  seedGroup.position.set(-10.5, 0.28, 66.2);
+  const seedMaterial = new THREE.MeshStandardMaterial({
+    color: 0x8c7041,
+    emissive: 0x273b18,
+    emissiveIntensity: 0.45,
+    roughness: 0.65
+  });
+  const seed = new THREE.Mesh(new THREE.IcosahedronGeometry(0.2, 0), seedMaterial);
+  seed.scale.set(1, 0.72, 0.82);
+  seedGroup.add(seed);
+  addBeam(
+    seedGroup,
+    new THREE.Vector3(0, 0.08, 0),
+    new THREE.Vector3(0.04, 0.33, 0),
+    0.025,
+    materials.leaves
+  );
+  const firstLeaf = new THREE.Mesh(
+    new THREE.ConeGeometry(0.095, 0.28, 4),
+    materials.leaves
+  );
+  firstLeaf.position.set(-0.1, 0.28, 0);
+  firstLeaf.rotation.z = Math.PI / 3;
+  seedGroup.add(firstLeaf);
+  const secondLeaf = firstLeaf.clone();
+  secondLeaf.position.x = 0.12;
+  secondLeaf.rotation.z = -Math.PI / 3;
+  seedGroup.add(secondLeaf);
+  scene.add(seedGroup);
+
+  const sprout = new THREE.Group();
+  sprout.position.y = 0.05;
+  soilPatch.add(sprout);
+  addBeam(
+    sprout,
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0, 0.52, 0),
+    0.045,
+    materials.leaves
+  );
+  const sproutLeaf = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(0.24, 0),
+    materials.leaves
+  );
+  sproutLeaf.position.set(0.16, 0.5, 0);
+  sproutLeaf.scale.set(1.4, 0.55, 0.75);
+  sprout.add(sproutLeaf);
+  sprout.visible = false;
+
+  const gap = {
+    centerX: 7,
+    centerZ: 74,
+    halfWidth: 30,
+    depth: 6,
+    height: 4
+  };
+  const gapVisual = new THREE.Group();
+  gapVisual.position.set(gap.centerX, 0, gap.centerZ);
+  const gapMaterial = new THREE.MeshStandardMaterial({
+    color: 0x121917,
+    roughness: 1
+  });
+  addBox(
+    gapVisual,
+    gap.halfWidth * 2,
+    0.12,
+    gap.depth,
+    0,
+    0.035,
+    0,
+    gapMaterial,
+    0,
+    0,
+    0,
+    false
+  );
+  scene.add(gapVisual);
+
+  const pastCatwalk = new THREE.Group();
+  pastCatwalk.position.copy(gapVisual.position);
+  addBox(
+    pastCatwalk,
+    gap.halfWidth * 2,
+    0.24,
+    gap.depth,
+    0,
+    0.12,
+    0,
+    materials.darkMetal
+  );
+  const catwalkTreads = [];
+  for (let x = -28; x <= 28; x += 4) {
+    catwalkTreads.push({
+      position: [x, 0.3, 0],
+      rotation: [0, 0, 0],
+      scale: [0.16, 0.1, gap.depth - 0.3]
+    });
+  }
+  addBoxInstances(pastCatwalk, materials.rust, catwalkTreads);
+  for (const side of [-1, 1]) {
+    addBeam(
+      pastCatwalk,
+      new THREE.Vector3(-gap.halfWidth, 0.42, side * 2.45),
+      new THREE.Vector3(gap.halfWidth, 0.42, side * 2.45),
+      0.08,
+      materials.metal
+    );
+  }
+  scene.add(pastCatwalk);
+
+  const rootBridge = new THREE.Group();
+  rootBridge.position.copy(gapVisual.position);
+  addBox(rootBridge, 16, 0.2, gap.depth, 0, 0.12, 0, materials.bark);
+  for (let x = -7; x <= 7; x += 3.5) {
+    addBeam(
+      rootBridge,
+      new THREE.Vector3(x, 0.25, -2.8),
+      new THREE.Vector3(x + 0.4, 0.25, 2.8),
+      0.34,
+      materials.bark
+    );
+  }
+  for (const z of [-2.4, 2.4]) {
+    addBeam(
+      rootBridge,
+      new THREE.Vector3(-7.5, 0.24, z),
+      new THREE.Vector3(7.5, 0.24, z),
+      0.28,
+      materials.bark
+    );
+  }
+  scene.add(rootBridge);
+
+  const tree = new THREE.Group();
+  tree.position.set(-10.5, 0, 67.5);
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.72, 1.2, 13, 7),
+    materials.bark
+  );
+  trunk.position.y = 6.5;
+  tree.add(trunk);
+  addBeam(
+    tree,
+    new THREE.Vector3(0, 1, 0),
+    new THREE.Vector3(17, 0.3, 6.5),
+    0.62,
+    materials.bark
+  );
+  addBeam(
+    tree,
+    new THREE.Vector3(0, 1.1, 0.35),
+    new THREE.Vector3(17, 0.3, 7),
+    0.38,
+    materials.bark
+  );
+  addBeam(
+    tree,
+    new THREE.Vector3(-0.1, 8, 0),
+    new THREE.Vector3(3.2, 11, 0.8),
+    0.3,
+    materials.bark
+  );
+  addBeam(
+    tree,
+    new THREE.Vector3(0.1, 7, 0),
+    new THREE.Vector3(-3.1, 10.4, -0.5),
+    0.28,
+    materials.bark
+  );
+  for (const [x, y, z, size] of [
+    [-3, 10, -0.5, 2.4],
+    [0, 12, 0.2, 2.7],
+    [3, 10.5, 1, 2.5],
+    [1, 9.5, -1.4, 2]
+  ]) {
+    const crown = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(1, 0),
+      materials.leaves
+    );
+    crown.position.set(x, y, z);
+    crown.scale.set(size, size * 0.78, size * 0.9);
+    tree.add(crown);
+  }
+  scene.add(tree);
+
+  return {
+    waterPipe,
+    soilPatch,
+    seedGroup,
+    seedGlowMaterial: seedMaterial,
+    sprout,
+    gapVisual,
+    pastCatwalk,
+    rootBridge,
+    tree,
+    gap,
+    destinationPosition: new THREE.Vector3(7, 0, 81)
+  };
+}
+
+function createNameBadge(text) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 112;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "rgba(12, 25, 27, 0.88)";
+  context.fillRect(4, 4, canvas.width - 8, canvas.height - 8);
+  context.strokeStyle = "#72dcd3";
+  context.lineWidth = 6;
+  context.strokeRect(4, 4, canvas.width - 8, canvas.height - 8);
+  context.fillStyle = "#e8f4ec";
+  context.font = "bold 42px Segoe UI, Arial";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText(text, canvas.width / 2, canvas.height / 2);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false
+  }));
+  sprite.scale.set(3.2, 0.7, 1);
+  return sprite;
+}
+
+function createInteractionBadge() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#68e5d8";
+  context.beginPath();
+  context.arc(64, 64, 53, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = "#102221";
+  context.font = "bold 66px Segoe UI, Arial";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText("E", 64, 65);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false
+  }));
+  sprite.scale.set(0.58, 0.58, 1);
+  return sprite;
+}
+
+function createFactoryDroid(scene, id, name, position, shellColor, accentColor) {
+  const group = new THREE.Group();
+  group.position.copy(position);
+  const shell = new THREE.MeshStandardMaterial({
+    color: shellColor,
+    roughness: 0.54,
+    metalness: 0.62
+  });
+  const accent = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    emissive: accentColor,
+    emissiveIntensity: 1.4,
+    roughness: 0.3
+  });
+  const model = new THREE.Group();
+  group.add(model);
+
+  addBox(model, 0.82, 0.82, 0.58, 0, 1.35, 0, shell);
+  addBox(model, 0.62, 0.12, 0.64, 0, 1.54, 0.02, materialsForTaskDroid.trim);
+
+  const head = new THREE.Group();
+  head.position.set(0, 2.12, 0.04);
+  addBox(head, 0.72, 0.58, 0.62, 0, 0, 0, shell);
+  addBox(head, 0.42, 0.12, 0.08, 0, -0.02, 0.34, accent);
+  group.add(head);
+
+  const arms = [];
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.52, 1.62, 0);
+    addBox(arm, 0.22, 0.68, 0.27, 0, -0.31, 0, shell);
+    addBox(arm, 0.28, 0.16, 0.3, 0, -0.64, 0, materialsForTaskDroid.trim);
+    group.add(arm);
+    arms.push(arm);
+
+    addBox(model, 0.26, 0.68, 0.3, side * 0.24, 0.42, 0, shell);
+    addBox(model, 0.3, 0.12, 0.32, side * 0.24, 0.12, 0.02, materialsForTaskDroid.trim);
+  }
+
+  const badge = createInteractionBadge();
+  badge.position.set(0, 3.05, 0);
+  group.add(badge);
+  const nameBadge = createNameBadge(name);
+  nameBadge.position.set(0, 3.56, 0);
+  group.add(nameBadge);
+  scene.add(group);
+
+  return {
+    id,
+    name,
+    group,
+    model,
+    head,
+    arms,
+    interactionBadge: badge,
+    idleOffset: id === "maintenance" ? 0 : 1.7
+  };
+}
+
+const materialsForTaskDroid = {
+  trim: new THREE.MeshStandardMaterial({
+    color: 0x526765,
+    roughness: 0.48,
+    metalness: 0.68
+  })
+};
+
+function createFactoryCharacters(scene, materials, warningEvent) {
+  const maintenance = createFactoryDroid(
+    scene,
+    "maintenance",
+    "MICA / MAINTENANCE",
+    new THREE.Vector3(-4.2, 0, 12),
+    0x687a76,
+    0x38d5ca
+  );
+  const gardener = createFactoryDroid(
+    scene,
+    "gardener",
+    "FERN / GARDENING",
+    new THREE.Vector3(-3.2, 0, 63.5),
+    0x77836a,
+    0x8cdf9c
+  );
+  const engineerBadge = createInteractionBadge();
+  engineerBadge.position.set(0, 3.05, -0.12);
+  warningEvent.engineer.add(engineerBadge);
+  const engineerName = createNameBadge("UNIT-7 / ENGINEER");
+  engineerName.position.set(0, 3.56, -0.12);
+  warningEvent.engineer.add(engineerName);
+
+  return [
+    maintenance,
+    gardener,
+    {
+      id: "engineer",
+      name: "UNIT-7 / FACTORY ENGINEER",
+      group: warningEvent.engineer,
+      model: warningEvent.engineerFigure,
+      head: null,
+      arms: [],
+      interactionBadge: engineerBadge,
+      idleOffset: 2.8
+    }
+  ];
+}
+
+function createWarningEvent(scene, materials) {
+  const noteGroup = new THREE.Group();
+  noteGroup.position.set(-16, 0.82, 54);
+  addBox(noteGroup, 0.88, 0.06, 0.72, 0, 0, 0, materials.darkMetal);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 320;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#e0d1ad";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.strokeStyle = "#9c593c";
+  context.lineWidth = 12;
+  context.strokeRect(12, 12, canvas.width - 24, canvas.height - 24);
+  context.fillStyle = "#7a3d2c";
+  context.font = "bold 52px Arial";
+  context.fillText("PRESSURE WARNING", 28, 84);
+  context.fillStyle = "#263b38";
+  context.font = "bold 38px Arial";
+  context.fillText("SHUT DOWN LINE 4", 28, 154);
+  context.fillText("BEFORE THE TEST", 28, 208);
+  context.font = "28px Arial";
+  context.fillText("MAINTENANCE · BAY 04", 28, 266);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const noteMaterial = new THREE.MeshBasicMaterial({
+    map: texture,
+    side: THREE.DoubleSide
+  });
+  const noteFace = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.48), noteMaterial);
+  noteFace.position.set(0, 0.07, 0.015);
+  noteGroup.add(noteFace);
+  const noteGlowMaterial = new THREE.MeshStandardMaterial({
+    color: 0x9bfff2,
+    emissive: 0x36e9dd,
+    emissiveIntensity: 0.25,
+    roughness: 0.3
+  });
+  addBox(noteGroup, 0.08, 0.035, 0.04, 0, 0.1, 0.38, noteGlowMaterial);
+  scene.add(noteGroup);
+
+  const engineer = new THREE.Group();
+  engineer.position.set(-16, 0, 94);
+  addBox(engineer, 2.2, 0.16, 1.2, 0, 0.85, 0.75, materials.darkMetal);
+  addBox(engineer, 0.16, 0.82, 0.16, -0.82, 0.42, 0.75, materials.metal);
+  addBox(engineer, 0.16, 0.82, 0.16, 0.82, 0.42, 0.75, materials.metal);
+  const engineerFigure = new THREE.Group();
+  addBox(engineerFigure, 0.58, 0.9, 0.42, 0, 1.55, -0.18, materials.rust);
+  addBox(engineerFigure, 0.46, 0.38, 0.42, 0, 2.18, -0.12, materials.paleConcrete);
+  addBox(engineerFigure, 0.64, 0.12, 0.56, 0, 2.38, -0.12, materials.metal);
+  for (const side of [-1, 1]) {
+    addBox(engineerFigure, 0.18, 0.76, 0.2, side * 0.27, 0.45, -0.18, materials.darkMetal);
+    addBox(engineerFigure, 0.16, 0.8, 0.2, side * 0.43, 1.58, 0, materials.metal);
+  }
+  addSphere(engineerFigure, 0.11, 0, 1.58, 0.06, materials.energy);
+  engineer.add(engineerFigure);
+  scene.add(engineer);
+
+  const machine = new THREE.Group();
+  machine.position.set(-16, 0, 94);
+  addBox(machine, 4.8, 0.42, 3.8, 0, 0.22, 0, materials.darkMetal);
+
+  const destroyedParts = new THREE.Group();
+  addBox(destroyedParts, 3.4, 1.8, 2.6, 0, 1.32, 0, materials.rust, 0, 0, 0.08);
+  addBox(destroyedParts, 1.2, 0.35, 0.7, -1.2, 2.2, 0.4, materials.darkMetal, 0.2);
+  addBeam(
+    destroyedParts,
+    new THREE.Vector3(0.7, 0.6, 1.1),
+    new THREE.Vector3(1.8, 1.2, 1.7),
+    0.16,
+    materials.rust
+  );
+  addSphere(destroyedParts, 0.28, 0, 1.35, 1.32, materials.darkMetal);
+  machine.add(destroyedParts);
+
+  const savedParts = new THREE.Group();
+  addBox(savedParts, 3.2, 1.8, 2.5, 0, 1.3, 0, materials.paleConcrete);
+  addBox(savedParts, 0.34, 1.95, 2.75, -1.78, 1.3, 0, materials.metal);
+  addBox(savedParts, 0.34, 1.95, 2.75, 1.78, 1.3, 0, materials.metal);
+  const statusMaterial = new THREE.MeshStandardMaterial({
+    color: 0x9bfff2,
+    emissive: 0x36e9dd,
+    emissiveIntensity: 2,
+    roughness: 0.28
+  });
+  addSphere(savedParts, 0.32, 0, 1.42, 1.32, statusMaterial);
+  const rotor = new THREE.Group();
+  rotor.position.set(0, 1.2, 1.38);
+  addCylinder(rotor, 0.34, 0.34, 0, 0, 0, materials.darkMetal);
+  for (let index = 0; index < 3; index += 1) {
+    addBox(
+      rotor,
+      0.16,
+      1.1,
+      0.12,
+      0,
+      0,
+      0,
+      materials.metal,
+      0,
+      0,
+      index * Math.PI / 3
+    );
+  }
+  savedParts.add(rotor);
+  machine.add(savedParts);
+  scene.add(machine);
+
+  const componentGroup = new THREE.Group();
+  componentGroup.position.set(-14.35, 0, 95.35);
+  addBox(componentGroup, 0.72, 0.58, 0.72, 0, 0.36, 0, materials.darkMetal);
+  const componentHighlight = new THREE.MeshStandardMaterial({
+    color: 0x8ff7e9,
+    emissive: 0x25bcb1,
+    emissiveIntensity: 0.65,
+    roughness: 0.3
+  });
+  addCylinder(componentGroup, 0.25, 0.22, 0, 0.7, 0, componentHighlight);
+  componentGroup.visible = false;
+  scene.add(componentGroup);
+  const component = {
+    id: "pressure-regulator",
+    name: "Preserved Pressure Regulator",
+    description: "An intact regulator from the machine saved by the warning.",
+    condition: "OPERATIONAL",
+    componentName: "Pressure Regulator",
+    group: componentGroup,
+    highlightMaterial: componentHighlight,
+    baseGlow: 0.65,
+    flashTime: 0,
+    available: false,
+    collected: false
+  };
+
+  return {
+    noteGroup,
+    noteGlowMaterial,
+    engineer,
+    engineerFigure,
+    machine,
+    destroyedParts,
+    savedParts,
+    rotor,
+    component
+  };
+}
+
 export function createWorld(scene) {
   const materials = createMaterials();
   const random = makeRandom(43821);
@@ -823,7 +1608,7 @@ export function createWorld(scene) {
   const sun = new THREE.DirectionalLight(0xffd0a1, 2.7);
   sun.position.set(-34, 52, -22);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1536, 1536);
+  sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -58;
   sun.shadow.camera.right = 58;
   sun.shadow.camera.top = 70;
@@ -852,6 +1637,7 @@ export function createWorld(scene) {
     { x: 7, z: 76 },
     { x: 5, z: 101 }
   ];
+  const routeMarkers = [];
   for (let index = 0; index < route.length - 1; index += 1) {
     const start = route[index];
     const end = route[index + 1];
@@ -869,14 +1655,32 @@ export function createWorld(scene) {
       const markerX = THREE.MathUtils.lerp(start.x, end.x, along);
       const markerZ = THREE.MathUtils.lerp(start.z, end.z, along);
       for (const side of [-1, 1]) {
-        addBox(
-          scene, 0.22, 0.12, 1.1,
-          markerX + Math.cos(angle) * side * 6.7, 0.07, markerZ - Math.sin(angle) * side * 6.7,
-          rust, angle, 0, 0, false
-        );
+        routeMarkers.push({
+          x: markerX + Math.cos(angle) * side * 6.7,
+          z: markerZ - Math.sin(angle) * side * 6.7,
+          angle
+        });
       }
     }
   }
+
+  const routeMarkerInstances = new THREE.InstancedMesh(
+    BOX,
+    rust,
+    routeMarkers.length
+  );
+  const routeMarkerTransform = new THREE.Object3D();
+  routeMarkers.forEach((marker, index) => {
+    routeMarkerTransform.position.set(marker.x, 0.07, marker.z);
+    routeMarkerTransform.rotation.set(0, marker.angle, 0);
+    routeMarkerTransform.scale.set(0.22, 0.12, 1.1);
+    routeMarkerTransform.updateMatrix();
+    routeMarkerInstances.setMatrixAt(index, routeMarkerTransform.matrix);
+  });
+  routeMarkerInstances.instanceMatrix.needsUpdate = true;
+  routeMarkerInstances.castShadow = false;
+  routeMarkerInstances.receiveShadow = false;
+  scene.add(routeMarkerInstances);
 
   // Ruined factory shells form distant walls around the walkable route.
   buildFactoryShell(scene, materials, -26, 15, 17, 16, 11, 0);
@@ -927,29 +1731,39 @@ export function createWorld(scene) {
   addRubbleInstances(scene, materials, random);
   buildDestination(scene, materials);
 
-  // Keep the original relay location; the missing part is visible beside its socket.
+  // Keep the original relay location so the existing route and interaction range stay familiar.
   const relay = new THREE.Group();
   relay.position.set(0, 0, 10);
   addBox(relay, 1.5, 0.42, 1.25, 0, 0.21, 0, darkMetal);
   addBox(relay, 0.95, 0.9, 0.75, 0, 0.86, 0, rust);
   addBox(relay, 1.18, 0.16, 0.88, 0, 1.39, 0, metal);
   addBox(relay, 0.44, 0.12, 0.16, 0, 1.55, 0.42, darkMetal);
-  const missingRelayPart = new THREE.Group();
-  missingRelayPart.position.set(1.05, 0.12, 0.45);
-  addBox(missingRelayPart, 0.32, 0.16, 0.24, 0, 0, 0, rust, 0.3);
-  addSphere(missingRelayPart, 0.11, 0.08, 0.14, 0.1, darkMetal);
-  relay.add(missingRelayPart);
-
-  const installedRelayPart = new THREE.Group();
-  addBox(installedRelayPart, 0.48, 0.18, 0.26, 0, 1.57, 0.42, metal);
-  addSphere(installedRelayPart, 0.19, 0, 1.7, 0.46, energy);
-  installedRelayPart.visible = false;
-  relay.add(installedRelayPart);
-
+  const relayStatusMaterial = new THREE.MeshStandardMaterial({
+    color: 0xf0a16c,
+    emissive: 0xc6532f,
+    emissiveIntensity: 0.7,
+    roughness: 0.35
+  });
+  const relaySocketMaterial = new THREE.MeshStandardMaterial({
+    color: 0x8ff7e9,
+    emissive: 0x25bcb1,
+    emissiveIntensity: 0.12,
+    roughness: 0.3
+  });
+  addBox(relay, 0.22, 0.16, 0.08, 0, 1.12, 0.4, relayStatusMaterial);
+  addBox(relay, 0.28, 0.08, 0.1, 0, 1.56, 0.48, relaySocketMaterial);
   const relayGlow = new THREE.PointLight(0x54dcd2, 0, 8);
   relayGlow.position.set(0, 1.75, 0.65);
   relay.add(relayGlow);
   scene.add(relay);
+
+  const maintenanceClue = createRelayClue(scene, materials);
+  createWorkerRemnants(scene, materials);
+  const relayFuse = createRelayFuse(
+    scene,
+    materials,
+    maintenanceClue.group.position.clone().add(new THREE.Vector3(-0.15, 0.29, -0.12))
+  );
 
   // Small path beacons reinforce the route without cluttering its center.
   for (const z of [38, 63, 88]) {
@@ -965,17 +1779,35 @@ export function createWorld(scene) {
   }
 
   const salvageables = createSalvageables(scene, materials);
+  const seedEvent = createSeedEvent(scene, materials);
+  const warningEvent = createWarningEvent(scene, materials);
+  const characters = createFactoryCharacters(scene, materials, warningEvent);
   const upgradeStation = createUpgradeStation(scene, materials);
   const magneticTargets = createMagneticTargets(scene, materials);
   const chronoAnchor = createChronoAnchor(scene, materials);
   const powerGrid = createPowerGrid(scene, materials);
   const futureMachine = createFutureMachine(scene, materials);
   const futureSalvage = createFutureSalvage(scene);
-  salvageables.push(futureSalvage);
+  salvageables.push(futureSalvage, warningEvent.component);
+  const exitGate = createExitGate(scene, materials);
+  magneticTargets.push(exitGate.latch);
 
   const worldState = {
-    currentTimeline: "PAST",
-    powerRelayRepaired: false
+    currentTimeline: "FUTURE",
+    missionStep: 0,
+    explorationComplete: false,
+    relayInvestigated: false,
+    maintenanceClueFound: false,
+    fuseRecovered: false,
+    powerRelayRepaired: false,
+    futureChangedSeen: false,
+    seedRecovered: false,
+    seedPlanted: false,
+    rootBridgeCrossed: false,
+    warningFound: false,
+    warningDelivered: false,
+    warningFutureSeen: false,
+    warningMachineInspected: false
   };
 
   return {
@@ -985,16 +1817,25 @@ export function createWorld(scene) {
     upgradeStation,
     magneticTargets,
     chronoAnchor,
+    maintenanceClue,
+    fuseVisuals: { group: relayFuse },
+    seedEvent,
+    warningEvent,
+    characters,
     powerGrid,
     futureMachine,
     futureSalvage,
-    relayVisuals: {
-      missingPart: missingRelayPart,
-      installedPart: installedRelayPart,
-      glow: relayGlow,
-      socketPosition: new THREE.Vector3(0, 1.57, 0.42)
-    },
+    exitGate: exitGate.gate,
+    exitGateTarget: exitGate.latch,
+    exitPosition: new THREE.Vector3(0, 0, 111),
     worldState,
-    lighting: { sun, hemisphere }
+    materials,
+    lighting: { sun, hemisphere, coolRim },
+    relayVisuals: {
+      glow: relayGlow,
+      statusMaterial: relayStatusMaterial,
+      socketMaterial: relaySocketMaterial,
+      socketPosition: new THREE.Vector3(0, 1.57, 0.42)
+    }
   };
 }

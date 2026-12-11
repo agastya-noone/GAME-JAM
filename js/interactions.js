@@ -5,13 +5,14 @@ const INTERACTION_DISTANCE = 3;
 const PARTICLE_COUNT = 12;
 
 export class Interactions {
-  constructor(scene, robot, controls, inventory, salvageables, elements) {
+  constructor(scene, robot, controls, inventory, salvageables, elements, audio = null) {
     this.scene = scene;
     this.robot = robot;
     this.controls = controls;
     this.inventory = inventory;
     this.salvageables = salvageables;
     this.elements = elements;
+    this.audio = audio;
 
     this.nearbyItem = null;
     this.activeItem = null;
@@ -19,10 +20,15 @@ export class Interactions {
     this.wasInteractHeld = false;
     this.effects = [];
     this.toastTime = 0;
+    this.elapsedTime = 0;
+    this.lastPanelItem = null;
+    this.lastSalvaging = null;
+    this.lastProgressPercent = -1;
     this.worldPosition = new THREE.Vector3();
   }
 
   update(deltaTime) {
+    this.elapsedTime += deltaTime;
     const target = this.findNearbyItem();
     const interactHeld = this.controls.isKeyDown("e");
 
@@ -91,39 +97,63 @@ export class Interactions {
       }
 
       const isNearby = item === this.nearbyItem;
-      const pulse = 0.5 + Math.sin(performance.now() * 0.004) * 0.15;
+      const pulse = 0.5 + Math.sin(this.elapsedTime * 4) * 0.15;
       const collectedFlash = item.flashTime > 0
         ? (item.flashTime / 0.7) * 4
         : 0;
-      item.highlightMaterial.emissiveIntensity =
+      const intensity =
         item.baseGlow + (isNearby ? pulse : 0) + collectedFlash;
+      if (
+        item.lastHighlightIntensity === undefined ||
+        Math.abs(item.lastHighlightIntensity - intensity) > 0.01
+      ) {
+        item.highlightMaterial.emissiveIntensity = intensity;
+        item.lastHighlightIntensity = intensity;
+      }
     }
   }
 
   updatePanel() {
     const { panel } = this.elements;
     if (!this.nearbyItem) {
-      panel.hidden = true;
-      panel.setAttribute("aria-hidden", "true");
+      if (this.lastPanelItem) {
+        panel.hidden = true;
+        panel.setAttribute("aria-hidden", "true");
+      }
+      this.lastPanelItem = null;
+      this.lastSalvaging = null;
+      this.lastProgressPercent = -1;
       return;
     }
 
     const item = this.nearbyItem;
     const isSalvaging = item === this.activeItem;
-    panel.hidden = false;
-    panel.setAttribute("aria-hidden", "false");
-    this.elements.name.textContent = item.name;
-    this.elements.description.textContent = item.description;
-    this.elements.condition.textContent = `CONDITION  ·  ${item.condition}`;
-    this.elements.prompt.textContent = isSalvaging
-      ? "Hold E to salvage"
-      : "Press E to interact";
-    this.elements.progressSection.hidden = !isSalvaging;
-    this.elements.progressBar.style.width = `${Math.min(this.progress, 1) * 100}%`;
-    this.elements.progressTrack.setAttribute(
-      "aria-valuenow",
-      String(Math.round(Math.min(this.progress, 1) * 100))
-    );
+    if (item !== this.lastPanelItem) {
+      panel.hidden = false;
+      panel.setAttribute("aria-hidden", "false");
+      this.elements.name.textContent = item.name;
+      this.elements.description.textContent = item.description;
+      this.elements.condition.textContent = `CONDITION  ·  ${item.condition}`;
+      this.lastPanelItem = item;
+    }
+
+    if (isSalvaging !== this.lastSalvaging) {
+      this.elements.prompt.textContent = isSalvaging
+        ? "Hold E to salvage"
+        : "Press E to interact";
+      this.elements.progressSection.hidden = !isSalvaging;
+      this.lastSalvaging = isSalvaging;
+    }
+
+    const progressPercent = Math.round(Math.min(this.progress, 1) * 100);
+    if (progressPercent !== this.lastProgressPercent) {
+      this.elements.progressBar.style.width = `${progressPercent}%`;
+      this.elements.progressTrack.setAttribute(
+        "aria-valuenow",
+        String(progressPercent)
+      );
+      this.lastProgressPercent = progressPercent;
+    }
   }
 
   completeSalvage(item) {
@@ -136,6 +166,7 @@ export class Interactions {
     item.collected = true;
     item.flashTime = 0.7;
     this.spawnParticles(item);
+    this.audio?.play("salvage");
     item.group.visible = false;
     this.elements.toast.textContent = `${item.componentName} salvaged`;
     this.toastTime = 1.8;

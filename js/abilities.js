@@ -2,10 +2,19 @@ import * as THREE from "three";
 
 const MAGNETIC_RANGE = 14;
 const MAGNETIC_COOLDOWN = 4.5;
-const PARTICLE_COUNT = 6;
+const PARTICLE_COUNT = 4;
 
 export class Abilities {
-  constructor(scene, robot, controls, inventory, magneticTargets, reconstruction, elements) {
+  constructor(
+    scene,
+    robot,
+    controls,
+    inventory,
+    magneticTargets,
+    reconstruction,
+    elements,
+    audio = null
+  ) {
     this.scene = scene;
     this.robot = robot;
     this.controls = controls;
@@ -13,6 +22,7 @@ export class Abilities {
     this.magneticTargets = magneticTargets;
     this.reconstruction = reconstruction;
     this.elements = elements;
+    this.audio = audio;
 
     this.activeTarget = null;
     this.cooldown = 0;
@@ -22,6 +32,9 @@ export class Abilities {
     this.effects = [];
     this.pullTarget = new THREE.Vector3();
     this.pullDirection = new THREE.Vector3();
+    this.lastStatus = "";
+    this.lastEquipped = null;
+    this.lastMessageVisible = null;
   }
 
   update(deltaTime) {
@@ -51,6 +64,7 @@ export class Abilities {
     if (this.activeTarget) {
       this.activeTarget = null;
       this.cooldown = MAGNETIC_COOLDOWN;
+      this.audio?.play("magneticRelease");
       this.showMessage("Magnetic field released.");
       return;
     }
@@ -68,6 +82,7 @@ export class Abilities {
 
     this.activeTarget = target;
     this.particleTimer = 0;
+    this.audio?.play("magnetic");
     this.showMessage("Magnetic pull engaged. Press Q to release.");
   }
 
@@ -76,7 +91,7 @@ export class Abilities {
     let nearestDistance = MAGNETIC_RANGE;
 
     for (const target of this.magneticTargets) {
-      if (target.collected) {
+      if (target.collected || target.available === false) {
         continue;
       }
 
@@ -105,7 +120,7 @@ export class Abilities {
     this.particleTimer -= deltaTime;
     if (this.particleTimer <= 0) {
       this.spawnMagneticParticles(target.group.position);
-      this.particleTimer = 0.24;
+      this.particleTimer = 0.3;
     }
 
     if (target.group.position.distanceTo(this.robot.group.position) < 1.5) {
@@ -114,27 +129,49 @@ export class Abilities {
   }
 
   collectTarget(target) {
+    if (target.isExitGateLatch) {
+      target.collected = true;
+      target.group.visible = false;
+      this.removeTargetFromScene(target);
+      target.onCollected();
+      this.activeTarget = null;
+      this.cooldown = MAGNETIC_COOLDOWN;
+      this.showMessage("Magnetic latch released. The exit gate is open.");
+      return;
+    }
+
     if (!this.inventory.add(target)) {
       target.collected = true;
       target.group.visible = false;
-      target.group.parent.remove(target.group);
-      target.highlightMaterial.dispose();
+      this.removeTargetFromScene(target);
       this.activeTarget = null;
       return;
     }
 
     target.collected = true;
     target.group.visible = false;
-    target.group.parent.remove(target.group);
-    target.highlightMaterial.dispose();
+    this.removeTargetFromScene(target);
     this.activeTarget = null;
     this.cooldown = MAGNETIC_COOLDOWN;
     this.showMessage(`${target.componentName} collected.`);
   }
 
+  removeTargetFromScene(target) {
+    target.group.parent?.remove(target.group);
+    target.highlightMaterial.dispose();
+    for (const geometry of target.ownedGeometries ?? []) {
+      geometry.dispose();
+    }
+  }
+
   updateHighlights() {
     for (const target of this.magneticTargets) {
       if (target.collected) {
+        continue;
+      }
+
+      if (target.available === false) {
+        target.highlightMaterial.emissiveIntensity = 0.08;
         continue;
       }
 
@@ -209,18 +246,30 @@ export class Abilities {
 
   updateInterface() {
     const isEquipped = this.reconstruction.isEquipped;
-    this.elements.icon.classList.toggle("is-equipped", isEquipped);
-
-    if (!isEquipped) {
-      this.elements.status.textContent = "LOCKED";
-    } else if (this.activeTarget) {
-      this.elements.status.textContent = "PULLING · Q TO RELEASE";
-    } else if (this.cooldown > 0) {
-      this.elements.status.textContent = `COOLDOWN · ${this.cooldown.toFixed(1)}s`;
-    } else {
-      this.elements.status.textContent = "READY · PRESS Q";
+    if (this.lastEquipped !== isEquipped) {
+      this.elements.icon.classList.toggle("is-equipped", isEquipped);
+      this.lastEquipped = isEquipped;
     }
 
-    this.elements.message.hidden = this.messageTime === 0;
+    let status;
+    if (!isEquipped) {
+      status = "LOCKED";
+    } else if (this.activeTarget) {
+      status = "PULLING · Q TO RELEASE";
+    } else if (this.cooldown > 0) {
+      status = `COOLDOWN · ${this.cooldown.toFixed(1)}s`;
+    } else {
+      status = "READY · PRESS Q";
+    }
+    if (status !== this.lastStatus) {
+      this.elements.status.textContent = status;
+      this.lastStatus = status;
+    }
+
+    const messageVisible = this.messageTime > 0;
+    if (messageVisible !== this.lastMessageVisible) {
+      this.elements.message.hidden = !messageVisible;
+      this.lastMessageVisible = messageVisible;
+    }
   }
 }

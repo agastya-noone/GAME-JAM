@@ -8,9 +8,13 @@ import { Inventory } from "./js/inventory.js";
 import { Reconstruction } from "./js/reconstruction.js";
 import { Abilities } from "./js/abilities.js";
 import { TimelineSystem } from "./js/timeline.js";
+import { LevelProgression } from "./js/progression.js";
+import { AudioManager } from "./js/audio.js";
+import { CharacterDialogue } from "./js/characters.js";
 
 const gameElement = document.querySelector("#game");
-const messageElement = document.querySelector("#game-message");
+const startScreen = document.querySelector("#start-screen");
+const startButton = document.querySelector("#start-button");
 const hintElement = document.querySelector("#interaction-hint");
 const errorElement = document.querySelector("#error-message");
 
@@ -36,15 +40,25 @@ function startGame() {
     300
   );
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const renderer = new THREE.WebGLRenderer({
+    antialias: false,
+    powerPreference: "high-performance"
+  });
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+  renderer.setPixelRatio(pixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
   gameElement.prepend(renderer.domElement);
+
+  const audio = new AudioManager({
+    toggle: document.querySelector("#audio-toggle"),
+    volume: document.querySelector("#master-volume")
+  });
+  audio.attachToCanvas(renderer.domElement);
 
   const world = createWorld(scene);
   const { salvageables, upgradeStation, magneticTargets } = world;
@@ -54,10 +68,9 @@ function startGame() {
   const followCamera = new FollowCamera(camera, robot.group);
   followCamera.update(1);
 
-  const controls = new Controls(renderer.domElement, (isLocked) => {
-    messageElement.classList.toggle("is-hidden", isLocked);
-  });
+  const controls = new Controls(renderer.domElement, () => {});
   const inventory = new Inventory(document.querySelector("#inventory-items"));
+  let progression;
   const interactions = new Interactions(
     scene,
     robot,
@@ -74,7 +87,8 @@ function startGame() {
       progressTrack: document.querySelector("#salvage-progress-track"),
       progressBar: document.querySelector("#salvage-progress-bar"),
       toast: document.querySelector("#salvage-toast")
-    }
+    },
+    audio
   );
   const reconstruction = new Reconstruction(
     robot,
@@ -86,7 +100,9 @@ function startGame() {
       requirement: document.querySelector("#reconstruction-requirement"),
       prompt: document.querySelector("#reconstruction-prompt"),
       upgradeName: document.querySelector("#equipped-upgrade")
-    }
+    },
+    () => progression && progression.canEquipComponent(),
+    audio
   );
   const abilities = new Abilities(
     scene,
@@ -99,7 +115,8 @@ function startGame() {
       icon: document.querySelector("#magnetic-ability-icon"),
       status: document.querySelector("#magnetic-ability-status"),
       message: document.querySelector("#ability-message")
-    }
+    },
+    audio
   );
   const timeline = new TimelineSystem(
     scene,
@@ -113,12 +130,58 @@ function startGame() {
       message: document.querySelector("#timeline-message"),
       flash: document.querySelector("#timeline-flash"),
       repairPanel: document.querySelector("#relay-repair-panel"),
+      repairTitle: document.querySelector("#relay-panel-title"),
+      repairDescription: document.querySelector("#relay-panel-description"),
       repairPrompt: document.querySelector("#relay-repair-prompt"),
       repairProgressSection: document.querySelector("#relay-repair-progress-section"),
       repairProgressTrack: document.querySelector("#relay-repair-progress-track"),
       repairProgressBar: document.querySelector("#relay-repair-progress-bar")
+    },
+    audio
+  );
+  audio.setTimeline(timeline.timeline);
+  progression = new LevelProgression(
+    scene,
+    robot,
+    world,
+    timeline,
+    inventory,
+    reconstruction,
+    abilities,
+    {
+      missionCounter: document.querySelector("#mission-counter"),
+      missionTitle: document.querySelector("#mission-title"),
+      missionDescription: document.querySelector("#mission-description"),
+      step: document.querySelector("#objective-step"),
+      objective: document.querySelector("#objective-text"),
+      missionGuidance: document.querySelector("#mission-guidance"),
+      missionToast: document.querySelector("#mission-toast"),
+      completeScreen: document.querySelector("#level-complete")
+    },
+    audio
+  );
+  timeline.setProgression(progression);
+  const characters = new CharacterDialogue(
+    robot,
+    controls,
+    world,
+    progression,
+    interactions,
+    {
+      interactionHint: hintElement,
+      dialogue: document.querySelector("#character-dialogue"),
+      dialogueSpeaker: document.querySelector("#dialogue-speaker"),
+      dialogueText: document.querySelector("#dialogue-text"),
+      dialogueTask: document.querySelector("#dialogue-task"),
+      dialogueClose: document.querySelector("#dialogue-close")
     }
   );
+  let approximateObjectCount = 0;
+  scene.traverse((object) => {
+    if (object.isMesh || object.isPoints) {
+      approximateObjectCount += 1;
+    }
+  });
 
   const velocity = new THREE.Vector3();
   const moveDirection = new THREE.Vector3();
@@ -129,16 +192,63 @@ function startGame() {
   let verticalSpeed = 0;
   let onGround = true;
   let previousTime = 0;
+  let gameStarted = false;
+  const performanceMonitor = document.querySelector("#performance-monitor");
+  let performanceElapsed = 0;
+  let performanceFrames = 0;
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "F3" && !event.repeat && gameStarted) {
+      event.preventDefault();
+      performanceMonitor.hidden = !performanceMonitor.hidden;
+      performanceElapsed = 0;
+      performanceFrames = 0;
+    }
+  });
+
+  startButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (gameStarted) {
+      return;
+    }
+
+    gameStarted = true;
+    gameElement.classList.add("is-started");
+    startScreen.hidden = true;
+    controls.enable();
+    audio.handleUserGesture();
+  });
 
   function resize() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(pixelRatio);
   }
   window.addEventListener("resize", resize);
 
   function update(deltaTime) {
+    controls.beginFrame();
+    if (!gameStarted) {
+      controls.clearInput();
+      moveDirection.set(0, 0, 0);
+      audio.updateMovement(deltaTime, 0, false, false);
+      robot.update(deltaTime, false, moveDirection);
+      followCamera.update(deltaTime);
+      return;
+    }
+
+    if (progression.isComplete) {
+      controls.consumeLook();
+      moveDirection.set(0, 0, 0);
+      audio.updateMovement(deltaTime, 0, false, false);
+      robot.update(deltaTime, false, moveDirection);
+      followCamera.update(deltaTime);
+      return;
+    }
+
+    characters.handleInput();
     const look = controls.consumeLook();
     followCamera.rotate(look.x, look.y);
 
@@ -165,23 +275,65 @@ function startGame() {
     if (controls.consumeJump() && onGround) {
       verticalSpeed = jumpSpeed;
       onGround = false;
+      audio.play("jump");
     }
 
     verticalSpeed -= gravity * deltaTime;
-    robot.group.position.x += velocity.x * deltaTime;
-    robot.group.position.z += velocity.z * deltaTime;
+    const nextX = robot.group.position.x + velocity.x * deltaTime;
+    let nextZ = robot.group.position.z + velocity.z * deltaTime;
+    const gap = world.seedEvent.gap;
+    const insideRootGap =
+      Math.abs(nextX - gap.centerX) <= gap.halfWidth ||
+      Math.abs(robot.group.position.x - gap.centerX) <= gap.halfWidth;
+    if (
+      timeline.timeline === "FUTURE" &&
+      !world.worldState.seedPlanted &&
+      insideRootGap
+    ) {
+      const frontEdge = gap.centerZ - gap.depth / 2 - 0.45;
+      const backEdge = gap.centerZ + gap.depth / 2 + 0.45;
+      if (robot.group.position.z <= frontEdge && nextZ > frontEdge) {
+        nextZ = frontEdge;
+      } else if (robot.group.position.z >= backEdge && nextZ < backEdge) {
+        nextZ = backEdge;
+      }
+    }
+
+    const gate = world.exitGate;
+    const insideGateSpan =
+      Math.abs(nextX - gate.center.x) <= gate.halfWidth ||
+      Math.abs(robot.group.position.x - gate.center.x) <= gate.halfWidth;
+
+    if (!gate.open && insideGateSpan && robot.group.position.y < gate.height) {
+      const frontEdge = gate.center.z - gate.depth / 2 - 0.45;
+      const backEdge = gate.center.z + gate.depth / 2 + 0.45;
+      if (robot.group.position.z <= frontEdge && nextZ > frontEdge) {
+        nextZ = frontEdge;
+      } else if (robot.group.position.z >= backEdge && nextZ < backEdge) {
+        nextZ = backEdge;
+      }
+    }
+
+    robot.group.position.x = nextX;
+    robot.group.position.z = nextZ;
     robot.group.position.y += verticalSpeed * deltaTime;
 
     // Keep the robot inside the large ground plane and land it on the floor.
     robot.group.position.x = THREE.MathUtils.clamp(robot.group.position.x, -120, 120);
     robot.group.position.z = THREE.MathUtils.clamp(robot.group.position.z, -120, 120);
     if (robot.group.position.y <= 0) {
+      const landed = !onGround;
       robot.group.position.y = 0;
       verticalSpeed = 0;
       onGround = true;
+      if (landed) {
+        audio.play("land");
+      }
     }
 
-    const isMoving = Math.hypot(velocity.x, velocity.z) > 0.12;
+    const horizontalSpeed = Math.hypot(velocity.x, velocity.z);
+    const isMoving = horizontalSpeed > 0.12;
+    audio.updateMovement(deltaTime, horizontalSpeed, isMoving, onGround);
     robot.update(deltaTime, isMoving, moveDirection);
     followCamera.update(deltaTime);
 
@@ -189,6 +341,26 @@ function startGame() {
     interactions.update(deltaTime);
     reconstruction.update();
     abilities.update(deltaTime);
+    progression.update(deltaTime);
+    characters.update(deltaTime);
+  }
+
+  function updatePerformanceMonitor(deltaTime) {
+    if (performanceMonitor.hidden || !gameStarted) {
+      return;
+    }
+
+    performanceElapsed += deltaTime;
+    performanceFrames += 1;
+    if (performanceElapsed < 0.5) {
+      return;
+    }
+
+    const fps = Math.round(performanceFrames / performanceElapsed);
+    performanceMonitor.textContent =
+      `FPS ${fps} · OBJECTS ~${approximateObjectCount} · DRAWS ${renderer.info.render.calls}`;
+    performanceElapsed = 0;
+    performanceFrames = 0;
   }
 
   function animate(time) {
@@ -200,6 +372,7 @@ function startGame() {
 
     update(deltaTime);
     renderer.render(scene, camera);
+    updatePerformanceMonitor(deltaTime);
   }
 
   requestAnimationFrame(animate);
