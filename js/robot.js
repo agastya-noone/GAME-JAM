@@ -14,6 +14,8 @@ export class Robot {
   constructor() {
     this.group = new THREE.Group();
     this.walkTime = 0;
+    this.idleTime = 0;
+    this.walkAmount = 0;
 
     const shell = new THREE.MeshStandardMaterial({
       color: 0xaaa99c,
@@ -46,9 +48,9 @@ export class Robot {
     chestLight.position.set(0, 1.12, 0.345);
     this.group.add(chestLight);
 
-    const head = makeBox(0.68, 0.56, 0.58, 0xb8b5a7);
-    head.position.set(0, 1.83, 0.03);
-    this.group.add(head);
+    this.head = makeBox(0.68, 0.56, 0.58, 0xb8b5a7);
+    this.head.position.set(0, 1.83, 0.03);
+    this.group.add(this.head);
 
     const face = makeBox(0.52, 0.22, 0.045, 0x303a39);
     face.position.set(0, 1.83, 0.33);
@@ -124,17 +126,37 @@ export class Robot {
     }
   }
 
-  update(deltaTime, isMoving) {
+  update(deltaTime, isMoving, moveDirection) {
     if (isMoving) {
       this.walkTime += deltaTime * 8;
     }
+    this.idleTime += deltaTime;
 
-    const amount = isMoving ? 1 : 0;
-    const swing = Math.sin(this.walkTime) * 0.48 * amount;
-    this.body.position.y = 1.12 + Math.abs(Math.sin(this.walkTime)) * 0.045 * amount;
-    this.legs[0].rotation.x = swing;
-    this.legs[1].rotation.x = -swing;
-    this.arms[0].rotation.x = -swing * 0.72;
-    this.arms[1].rotation.x = swing * 0.72;
+    const blend = 1 - Math.exp(-9 * deltaTime);
+    const targetWalkAmount = isMoving ? 1 : 0;
+    this.walkAmount += (targetWalkAmount - this.walkAmount) * blend;
+
+    if (isMoving && moveDirection.lengthSq() > 0) {
+      const targetRotation = Math.atan2(moveDirection.x, moveDirection.z);
+      const difference = THREE.MathUtils.euclideanModulo(
+        targetRotation - this.group.rotation.y + Math.PI,
+        Math.PI * 2
+      ) - Math.PI;
+      this.group.rotation.y += difference * (1 - Math.exp(-10 * deltaTime));
+    }
+
+    const legSwing = Math.sin(this.walkTime) * 0.48 * this.walkAmount;
+    const walkBob = Math.abs(Math.sin(this.walkTime * 2)) * 0.045 * this.walkAmount;
+    const idleBlend = 1 - this.walkAmount;
+    const idleBob = Math.sin(this.idleTime * 1.6) * 0.012 * idleBlend;
+    const idleSway = Math.sin(this.idleTime * 1.1) * 0.018 * idleBlend;
+
+    this.body.position.y = 1.12 + walkBob + idleBob;
+    this.body.rotation.z = idleSway;
+    this.head.rotation.y = Math.sin(this.idleTime * 0.8) * 0.025 * idleBlend;
+    this.legs[0].rotation.x = legSwing;
+    this.legs[1].rotation.x = -legSwing;
+    this.arms[0].rotation.x = -legSwing * 0.72;
+    this.arms[1].rotation.x = legSwing * 0.72;
   }
 }

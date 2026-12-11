@@ -6,21 +6,22 @@ export class FollowCamera {
     this.target = target;
     this.yaw = 0;
     this.pitch = 0.32;
+    this.mouseSensitivity = 0.0025;
     this.distance = 7.2;
     this.lookHeight = 1.25;
   }
 
   rotate(horizontal, vertical) {
-    this.yaw -= horizontal * 0.0025;
+    this.yaw += horizontal * this.mouseSensitivity;
     this.pitch = THREE.MathUtils.clamp(
-      this.pitch - vertical * 0.0022,
+      this.pitch + vertical * this.mouseSensitivity,
       -0.05,
       0.95
     );
   }
 
   getForward() {
-    return new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+    return new THREE.Vector3(-Math.sin(this.yaw), 0, Math.cos(this.yaw));
   }
 
   update(deltaTime) {

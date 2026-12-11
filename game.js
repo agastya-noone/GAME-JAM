@@ -77,7 +77,7 @@ function startGame() {
 
     const input = controls.getMovement();
     forward.copy(followCamera.getForward());
-    right.set(forward.z, 0, -forward.x);
+    right.set(-forward.z, 0, forward.x);
     moveDirection
       .set(0, 0, 0)
       .addScaledVector(forward, input.z)
@@ -85,7 +85,6 @@ function startGame() {
 
     if (moveDirection.lengthSq() > 0) {
       moveDirection.normalize();
-      robot.group.rotation.y = Math.atan2(moveDirection.x, moveDirection.z);
     }
 
     const speed = 5.2;
@@ -115,8 +114,8 @@ function startGame() {
       onGround = true;
     }
 
-    const isMoving = moveDirection.lengthSq() > 0.01;
-    robot.update(deltaTime, isMoving);
+    const isMoving = Math.hypot(velocity.x, velocity.z) > 0.12;
+    robot.update(deltaTime, isMoving, moveDirection);
     followCamera.update(deltaTime);
 
     const distanceToRelay = robot.group.position.distanceTo(relayPosition);
