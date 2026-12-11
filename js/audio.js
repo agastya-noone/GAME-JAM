@@ -82,14 +82,33 @@ const AMBIENCE_PROFILES = {
   }
 };
 
+const MUSIC_CHORDS = {
+  FUTURE: [
+    [55, 82.4, 110, 164.8],
+    [49, 73.4, 98, 146.8],
+    [43.7, 65.4, 87.3, 130.8],
+    [49, 73.4, 98, 146.8]
+  ],
+  PAST: [
+    [73.4, 110, 146.8, 220],
+    [65.4, 98, 130.8, 196],
+    [82.4, 123.5, 164.8, 246.9],
+    [73.4, 110, 146.8, 220]
+  ]
+};
+
 export class AudioManager {
   constructor(elements) {
     this.elements = elements;
     this.context = null;
     this.masterGain = null;
     this.ambienceBus = null;
+    this.musicBus = null;
     this.effectsBus = null;
     this.ambienceLayers = {};
+    this.musicLayers = {};
+    this.musicTimer = 0;
+    this.musicChordIndex = 0;
     this.activeSounds = new Set();
     this.muted = false;
     this.volume = Number(elements.volume.value);
@@ -102,6 +121,7 @@ export class AudioManager {
     this.motorPitch = 58;
     this.motorUpdateTimer = 0;
     this.unlocking = null;
+    this.started = false;
 
     this.handleUserGesture = this.handleUserGesture.bind(this);
     this.handleToggle = this.handleToggle.bind(this);
@@ -117,6 +137,7 @@ export class AudioManager {
   }
 
   handleUserGesture() {
+    this.started = true;
     this.unlock().catch((error) => {
       console.error("Could not start game audio:", error);
       this.elements.toggle.textContent = "AUDIO ERROR";
@@ -129,7 +150,7 @@ export class AudioManager {
 
     if (this.muted) {
       this.updateMasterGain();
-    } else {
+    } else if (this.started) {
       this.handleUserGesture();
     }
   }
@@ -169,13 +190,17 @@ export class AudioManager {
       this.context = new AudioContextClass();
       this.masterGain = this.context.createGain();
       this.ambienceBus = this.context.createGain();
+      this.musicBus = this.context.createGain();
       this.effectsBus = this.context.createGain();
       this.ambienceBus.gain.value = 0.7;
+      this.musicBus.gain.value = 0.7;
       this.effectsBus.gain.value = 0.8;
       this.ambienceBus.connect(this.masterGain);
+      this.musicBus.connect(this.masterGain);
       this.effectsBus.connect(this.masterGain);
       this.masterGain.connect(this.context.destination);
       this.createAmbience();
+      this.createMusic();
       this.createMotorLoop();
     }
 
@@ -231,6 +256,47 @@ export class AudioManager {
     }
   }
 
+  createMusic() {
+    for (const [timeline, chords] of Object.entries(MUSIC_CHORDS)) {
+      const layerGain = this.context.createGain();
+      layerGain.gain.value = 0;
+      layerGain.connect(this.musicBus);
+
+      const voices = [0.035, 0.024, 0.016, 0.01].map((level, index) => {
+        const oscillator = this.context.createOscillator();
+        const voiceGain = this.context.createGain();
+        oscillator.type = "sine";
+        oscillator.frequency.value = chords[0][index];
+        voiceGain.gain.value = level;
+        oscillator.connect(voiceGain);
+        voiceGain.connect(layerGain);
+        oscillator.start();
+        return oscillator;
+      });
+
+      this.musicLayers[timeline] = { gain: layerGain, voices, chords };
+    }
+
+    this.musicTimer = window.setInterval(() => {
+      if (!this.context || this.context.state !== "running") {
+        return;
+      }
+
+      this.musicChordIndex = (this.musicChordIndex + 1) % MUSIC_CHORDS.FUTURE.length;
+      this.updateMusicChord();
+    }, 8200);
+  }
+
+  updateMusicChord() {
+    const now = this.context.currentTime;
+    for (const layer of Object.values(this.musicLayers)) {
+      const chord = layer.chords[this.musicChordIndex];
+      layer.voices.forEach((voice, index) => {
+        voice.frequency.setTargetAtTime(chord[index], now, 2.4);
+      });
+    }
+  }
+
   addAmbientTone(destination, frequency, volume, waveform) {
     const oscillator = this.context.createOscillator();
     const gain = this.context.createGain();
@@ -270,6 +336,16 @@ export class AudioManager {
       layer.gain.linearRampToValueAtTime(
         name === this.timeline ? 1 : 0,
         now + 1.2
+      );
+    }
+
+    for (const [name, layer] of Object.entries(this.musicLayers)) {
+      const layerGain = layer.gain.gain;
+      layerGain.cancelScheduledValues(now);
+      layerGain.setValueAtTime(layerGain.value, now);
+      layerGain.linearRampToValueAtTime(
+        name === this.timeline ? 1 : 0,
+        now + 2.4
       );
     }
   }

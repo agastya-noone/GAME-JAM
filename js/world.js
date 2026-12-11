@@ -3,6 +3,13 @@ import * as THREE from "three";
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const BEAM = new THREE.CylinderGeometry(0.5, 0.5, 1, 7);
 const UNIT_SPHERE = new THREE.SphereGeometry(1, 8, 6);
+const CHECKPOINT_RING = new THREE.TorusGeometry(0.62, 0.07, 5, 12);
+const AREA_SIGN_FACE = new THREE.PlaneGeometry(1.62, 0.58);
+const AREA_SIGN_FRAME = new THREE.MeshStandardMaterial({
+  color: 0x263936,
+  roughness: 0.78,
+  metalness: 0.34
+});
 const CYLINDER_GEOMETRIES = new Map([
   [8, new THREE.CylinderGeometry(0.5, 0.5, 1, 8)]
 ]);
@@ -78,6 +85,101 @@ function addSphere(parent, radius, x, y, z, material) {
   mesh.scale.setScalar(radius);
   parent.add(mesh);
   return mesh;
+}
+
+function addPathSegment(parent, startX, startZ, endX, endZ, width, material) {
+  const deltaX = endX - startX;
+  const deltaZ = endZ - startZ;
+  const length = Math.hypot(deltaX, deltaZ);
+  addBox(
+    parent,
+    width,
+    0.08,
+    length + 0.3,
+    (startX + endX) / 2,
+    0.015,
+    (startZ + endZ) / 2,
+    material,
+    Math.atan2(deltaX, deltaZ)
+  );
+}
+
+function addAreaSign(parent, x, y, z, label, color, rotationY) {
+  const sign = new THREE.Group();
+  sign.position.set(x, y, z);
+  sign.rotation.y = rotationY;
+
+  addBox(sign, 0.14, 1.65, 0.14, -0.75, 0.82, 0, AREA_SIGN_FRAME);
+  addBox(sign, 0.14, 1.65, 0.14, 0.75, 0.82, 0, AREA_SIGN_FRAME);
+  addBox(sign, 1.8, 0.14, 0.14, 0, 1.58, 0, AREA_SIGN_FRAME);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 192;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#1c2a28";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.strokeStyle = color;
+  context.lineWidth = 12;
+  context.strokeRect(8, 8, canvas.width - 16, canvas.height - 16);
+  context.fillStyle = color;
+  context.font = "bold 46px Arial";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText(label, canvas.width / 2, canvas.height / 2);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const face = new THREE.Mesh(
+    AREA_SIGN_FACE,
+    new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide })
+  );
+  face.position.set(0, 1.2, 0.085);
+  sign.add(face);
+  parent.add(sign);
+  return sign;
+}
+
+function addCollider(
+  colliders,
+  x,
+  z,
+  halfX,
+  halfZ,
+  maxY,
+  object = null,
+  minY = 0
+) {
+  colliders.push({
+    minX: x - halfX,
+    maxX: x + halfX,
+    minZ: z - halfZ,
+    maxZ: z + halfZ,
+    minY,
+    maxY,
+    object
+  });
+}
+
+function addObjectCollider(
+  colliders,
+  object,
+  halfX,
+  halfZ,
+  maxY,
+  minY = 0
+) {
+  const position = object.getWorldPosition(new THREE.Vector3());
+  addCollider(
+    colliders,
+    position.x,
+    position.z,
+    halfX,
+    halfZ,
+    maxY,
+    object,
+    minY
+  );
 }
 
 function makeRandom(seed) {
@@ -372,6 +474,7 @@ function addRubbleInstances(scene, materials, random) {
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
     scene.add(mesh);
+    return mesh;
   }
 
   const rockGeometry = new THREE.DodecahedronGeometry(1, 0);
@@ -387,7 +490,7 @@ function addRubbleInstances(scene, materials, random) {
   });
   const pipeGeometry = new THREE.CylinderGeometry(0.12, 0.12, 1, 7);
 
-  createInstances(
+  const rockMesh = createInstances(
     rockGeometry,
     rockMaterial,
     rocks,
@@ -398,7 +501,7 @@ function addRubbleInstances(scene, materials, random) {
     },
     [0x424c48, 0x89887a]
   );
-  createInstances(
+  const scrapMesh = createInstances(
     scrapGeometry,
     scrapMaterial,
     metalScrap,
@@ -409,7 +512,7 @@ function addRubbleInstances(scene, materials, random) {
     },
     [0x493c34, 0x9a6d4b]
   );
-  createInstances(
+  const pipeMesh = createInstances(
     pipeGeometry,
     materials.darkMetal,
     pipes,
@@ -419,6 +522,48 @@ function addRubbleInstances(scene, materials, random) {
       object.scale.set(1, pipe.length, 1);
     }
   );
+
+  const colliders = [];
+  for (const rock of rocks) {
+    if (rock.size >= 0.85) {
+      addCollider(
+        colliders,
+        rock.x,
+        rock.z,
+        rock.size * 0.72,
+        rock.size * 0.72,
+        rock.size * 1.35,
+        rockMesh
+      );
+    }
+  }
+  for (const scrap of metalScrap) {
+    if (scrap.size >= 1.05) {
+      addCollider(
+        colliders,
+        scrap.x,
+        scrap.z,
+        scrap.size * 0.85,
+        scrap.size * 0.62,
+        scrap.size * 0.72,
+        scrapMesh
+      );
+    }
+  }
+  for (const pipe of pipes) {
+    if (pipe.length >= 2.8) {
+      addCollider(
+        colliders,
+        pipe.x,
+        pipe.z,
+        pipe.length * 0.43,
+        0.3,
+        0.55,
+        pipeMesh
+      );
+    }
+  }
+  return colliders;
 }
 
 function buildDestination(scene, materials) {
@@ -427,8 +572,10 @@ function buildDestination(scene, materials) {
   structure.position.z = 111;
   scene.add(structure);
 
-  addBox(structure, 34, 1.6, 22, 0, 0.8, 0, darkMetal);
-  addBox(structure, 24, 1.2, 15, 0, 2.1, 0, rust);
+  addBox(structure, 17, 1.6, 22, -8.5, 0.8, 0, darkMetal);
+  addBox(structure, 7, 1.6, 22, 13.5, 0.8, 0, darkMetal);
+  addBox(structure, 12, 1.2, 15, -6, 2.1, 0, rust);
+  addBox(structure, 2, 1.2, 15, 11, 2.1, 0, rust);
   addBox(structure, 5.2, 25, 5.2, 0, 13.5, 0, darkMetal);
 
   const outerRing = new THREE.Mesh(
@@ -476,6 +623,7 @@ function buildDestination(scene, materials) {
   const destinationGlow = new THREE.PointLight(0x57e6d9, 8, 34);
   destinationGlow.position.set(0, 24, -2);
   structure.add(destinationGlow);
+  return structure;
 }
 
 function createSalvageables(scene, materials) {
@@ -1592,6 +1740,498 @@ function createWarningEvent(scene, materials) {
   };
 }
 
+function createChronoCheckpoint(scene, materials, z) {
+  const group = new THREE.Group();
+  group.position.set(5, 0, z);
+  addBox(group, 1.8, 0.22, 1.5, 0, 0.11, 0, materials.darkMetal);
+
+  const ring = new THREE.Mesh(CHECKPOINT_RING, materials.energy);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.48;
+  group.add(ring);
+  addSphere(group, 0.18, 0, 0.48, 0, materials.energy);
+  scene.add(group);
+  return { group, glowMaterial: materials.energy, light: null };
+}
+
+function createMissionGate(scene, materials, z, accentMaterial) {
+  const group = new THREE.Group();
+  group.position.set(5, 0, z);
+  const halfWidth = 17;
+  const gateHeight = 7;
+
+  addBox(group, 0.8, gateHeight, 0.9, -halfWidth, gateHeight / 2, 0, materials.darkMetal);
+  addBox(group, 0.8, gateHeight, 0.9, halfWidth, gateHeight / 2, 0, materials.darkMetal);
+  addBox(group, halfWidth * 2 + 0.8, 0.72, 0.9, 0, gateHeight - 0.36, 0, materials.darkMetal);
+  addBox(group, halfWidth * 2, 0.16, 1.2, 0, 0.08, 0, accentMaterial);
+
+  const closedPanel = new THREE.Group();
+  const bars = [];
+  for (let x = -15; x <= 15; x += 3) {
+    bars.push({
+      position: [x, gateHeight / 2, 0],
+      rotation: [0, 0, 0],
+      scale: [0.26, gateHeight - 1, 0.34]
+    });
+  }
+  addBoxInstances(closedPanel, materials.rust, bars);
+  group.add(closedPanel);
+  addSphere(group, 0.25, 0, gateHeight - 0.7, 0, accentMaterial);
+  scene.add(group);
+
+  return {
+    group,
+    closedPanel,
+    center: group.position.clone(),
+    halfWidth,
+    depth: 0.9,
+    height: gateHeight,
+    open: false,
+    crossingDepth: 2.4
+  };
+}
+
+function createExpansionEvents(scene, materials) {
+  const firstWingChild = scene.children.length;
+  const brass = new THREE.MeshStandardMaterial({
+    color: 0xa1845d,
+    roughness: 0.52,
+    metalness: 0.62
+  });
+  const waterMaterial = new THREE.MeshStandardMaterial({
+    color: 0x397d83,
+    emissive: 0x12444a,
+    emissiveIntensity: 0.38,
+    roughness: 0.28,
+    metalness: 0.12,
+    transparent: true,
+    opacity: 0.82
+  });
+  const mirrorMaterial = new THREE.MeshStandardMaterial({
+    color: 0x9ac4c3,
+    metalness: 0.88,
+    roughness: 0.16
+  });
+  const collectorMaterial = new THREE.MeshStandardMaterial({
+    color: 0x5d7973,
+    emissive: 0x31d8c8,
+    emissiveIntensity: 0.04,
+    roughness: 0.35,
+    metalness: 0.56
+  });
+  const originMaterial = new THREE.MeshStandardMaterial({
+    color: 0x78918c,
+    emissive: 0x33e2d4,
+    emissiveIntensity: 1.6,
+    roughness: 0.24,
+    metalness: 0.48
+  });
+
+  addBox(scene, 34, 0.12, 132, 5, 0.015, 176, materials.path);
+  addBox(scene, 0.7, 7, 132, -13.1, 3.5, 176, materials.darkMetal);
+  addBox(scene, 0.7, 7, 132, 23.1, 3.5, 176, materials.darkMetal);
+
+  const railTrack = new THREE.Group();
+  addBox(railTrack, 0.22, 0.2, 36, 2.6, 0.15, 137, materials.metal);
+  addBox(railTrack, 0.22, 0.2, 36, 7.4, 0.15, 137, materials.metal);
+  const trackTies = [];
+  for (let z = -17; z <= 17; z += 2) {
+    trackTies.push({
+      position: [5, 0.09, z + 137],
+      rotation: [0, 0, 0],
+      scale: [5.8, 0.12, 0.28]
+    });
+  }
+  addBoxInstances(railTrack, materials.rust, trackTies);
+  scene.add(railTrack);
+  addAreaSign(scene, -10.8, 0, 126, "RAILWAY", "#e0b07c", Math.PI / 2);
+  addAreaSign(scene, -10.8, 0, 211, "UNDERGROUND", "#91e5de", Math.PI / 2);
+  addAreaSign(scene, -10.8, 0, 229, "CENTRAL AI", "#91e5de", Math.PI / 2);
+
+  for (const z of [119, 140, 157, 174, 191, 208, 225]) {
+    for (const side of [-1, 1]) {
+      addBox(scene, 0.5, 6.2, 0.5, 5 + side * 16.8, 3.1, z, materials.metal);
+    }
+    addBox(scene, 34, 0.42, 0.48, 5, 6.2, z, materials.darkMetal);
+  }
+
+  const checkpoints = [119, 140, 157, 174, 191, 208, 225].map((z) =>
+    createChronoCheckpoint(scene, materials, z)
+  );
+  const gates = [
+    createMissionGate(scene, materials, 135, brass),
+    createMissionGate(scene, materials, 152, materials.water),
+    createMissionGate(scene, materials, 168, brass),
+    createMissionGate(scene, materials, 185, materials.rust),
+    createMissionGate(scene, materials, 202, materials.energy),
+    createMissionGate(scene, materials, 219, materials.paleConcrete)
+  ];
+
+  const railPin = new THREE.Group();
+  railPin.position.set(-2, 0.72, 125);
+  const pinShaft = new THREE.Mesh(getCylinderGeometry(6), brass);
+  pinShaft.scale.set(0.12, 1.05, 0.12);
+  pinShaft.rotation.z = Math.PI / 2;
+  railPin.add(pinShaft);
+  addSphere(railPin, 0.11, -0.5, 0, 0, brass);
+  addSphere(railPin, 0.11, 0.5, 0, 0, brass);
+  scene.add(railPin);
+  railPin.visible = false;
+
+  const railWorker = createFactoryDroid(
+    scene,
+    "rail-worker",
+    "TALI / RAIL CREW",
+    new THREE.Vector3(8, 0, 127),
+    0x727d78,
+    0xd4a15f
+  );
+
+  const railBridge = new THREE.Group();
+  railBridge.position.set(5, 0, 135);
+  addBox(railBridge, 24, 0.42, 8.5, 0, 0.22, 0, materials.darkMetal);
+  const railTies = [];
+  for (let z = -3.5; z <= 3.5; z += 1.4) {
+    railTies.push({
+      position: [0, 0.48, z],
+      rotation: [0, 0, 0],
+      scale: [23, 0.13, 0.22]
+    });
+  }
+  addBoxInstances(railBridge, materials.rust, railTies);
+  for (const x of [-2.4, 2.4]) {
+    addBox(railBridge, 0.3, 0.32, 9.2, x, 0.62, 0, brass);
+  }
+  scene.add(railBridge);
+  railBridge.visible = false;
+
+  const valve = new THREE.Group();
+  valve.position.set(5, 0, 146);
+  addBeam(
+    valve,
+    new THREE.Vector3(-3.2, 0.75, 0),
+    new THREE.Vector3(3.2, 0.75, 0),
+    0.22,
+    materials.darkMetal
+  );
+  const valveWheel = new THREE.Mesh(
+    new THREE.TorusGeometry(0.62, 0.11, 5, 10),
+    brass
+  );
+  valveWheel.position.set(0, 1.55, 0.28);
+  valve.add(valveWheel);
+  addCylinder(valve, 0.11, 0.72, 0, 1.55, 0.28, materials.metal, 6);
+  scene.add(valve);
+
+  const floodedLowerArea = new THREE.Group();
+  floodedLowerArea.position.set(5, 0.08, 150.4);
+  const floodSurface = new THREE.Mesh(
+    new THREE.BoxGeometry(31, 0.12, 8),
+    waterMaterial
+  );
+  floodSurface.position.y = 0.08;
+  floodedLowerArea.add(floodSurface);
+  scene.add(floodedLowerArea);
+
+  const dryLowerPassage = new THREE.Group();
+  dryLowerPassage.position.set(5, 0, 150.4);
+  addBox(dryLowerPassage, 20, 0.18, 8, 0, 0.09, 0, materials.darkMetal);
+  for (const side of [-1, 1]) {
+    addBox(dryLowerPassage, 0.25, 3.2, 8, side * 9.6, 1.6, 0, materials.metal);
+  }
+  addBox(dryLowerPassage, 20, 0.28, 0.26, 0, 3.1, 0, materials.rust);
+  scene.add(dryLowerPassage);
+  dryLowerPassage.visible = false;
+
+  const clockMechanism = new THREE.Group();
+  clockMechanism.position.set(-3.5, 0, 163);
+  const clockFace = new THREE.Mesh(getCylinderGeometry(10), materials.paleConcrete);
+  clockFace.scale.set(1.25, 0.18, 1.25);
+  clockFace.rotation.x = Math.PI / 2;
+  clockFace.position.y = 2.25;
+  clockMechanism.add(clockFace);
+  const clockRim = new THREE.Mesh(
+    new THREE.TorusGeometry(1.28, 0.13, 5, 12),
+    brass
+  );
+  clockRim.position.set(0, 2.25, 0.12);
+  clockMechanism.add(clockRim);
+  addBox(clockMechanism, 0.12, 1.12, 0.1, 0, 2.25, 0.2, materials.darkMetal);
+  addBox(clockMechanism, 0.72, 0.12, 0.1, 0.28, 2.55, 0.2, materials.darkMetal);
+  const clockRotor = new THREE.Group();
+  clockRotor.position.set(0, 0.8, 0);
+  const clockGear = new THREE.Mesh(
+    new THREE.TorusGeometry(0.65, 0.13, 5, 10),
+    brass
+  );
+  clockGear.position.y = 1.2;
+  clockRotor.add(clockGear);
+  for (let index = 0; index < 8; index += 1) {
+    const tooth = new THREE.Mesh(BOX, brass);
+    tooth.position.set(
+      Math.cos(index * Math.PI / 4) * 0.78,
+      1.2 + Math.sin(index * Math.PI / 4) * 0.78,
+      0
+    );
+    tooth.scale.set(0.25, 0.18, 0.2);
+    tooth.rotation.z = index * Math.PI / 4;
+    clockRotor.add(tooth);
+  }
+  clockMechanism.add(clockRotor);
+  scene.add(clockMechanism);
+
+  const productionLine = new THREE.Group();
+  productionLine.position.set(5, 0, 168);
+  addBox(productionLine, 28, 0.62, 7.5, 0, 0.31, 0, materials.darkMetal);
+  addBox(productionLine, 24, 0.12, 5.2, 0, 0.68, 0, brass);
+  for (const x of [-10, -5, 0, 5, 10]) {
+    addCylinder(productionLine, 0.28, 5.5, x, 1.03, 0, materials.metal, 6).rotation.z = Math.PI / 2;
+  }
+  const productionMotor = new THREE.Group();
+  productionMotor.position.set(-10, 0.85, 0);
+  const productionRotor = new THREE.Mesh(
+    new THREE.TorusGeometry(0.72, 0.12, 5, 10),
+    materials.energy
+  );
+  productionRotor.position.y = 0.75;
+  productionMotor.add(productionRotor);
+  productionLine.add(productionMotor);
+  scene.add(productionLine);
+
+  const gearGroup = new THREE.Group();
+  gearGroup.position.set(-4, 0.42, 179);
+  const smallGear = new THREE.Mesh(
+    new THREE.TorusGeometry(0.4, 0.13, 5, 8),
+    brass
+  );
+  gearGroup.add(smallGear);
+  for (let index = 0; index < 8; index += 1) {
+    const tooth = new THREE.Mesh(BOX, brass);
+    tooth.position.set(
+      Math.cos(index * Math.PI / 4) * 0.49,
+      Math.sin(index * Math.PI / 4) * 0.49,
+      0
+    );
+    tooth.scale.set(0.2, 0.16, 0.16);
+    tooth.rotation.z = index * Math.PI / 4;
+    gearGroup.add(tooth);
+  }
+  scene.add(gearGroup);
+  gearGroup.visible = false;
+
+  const conveyorSocket = new THREE.Group();
+  conveyorSocket.position.set(5, 0.84, 180);
+  addBox(conveyorSocket, 1.4, 0.18, 1.2, 0, 0, 0, materials.darkMetal);
+  const installedGear = new THREE.Mesh(
+    new THREE.TorusGeometry(0.47, 0.12, 5, 8),
+    brass
+  );
+  installedGear.position.y = 0.2;
+  conveyorSocket.add(installedGear);
+  scene.add(conveyorSocket);
+  conveyorSocket.visible = false;
+
+  const assemblyMachine = new THREE.Group();
+  assemblyMachine.position.set(5, 0, 184);
+  addBox(assemblyMachine, 12, 0.65, 4.5, 0, 0.32, 0, materials.darkMetal);
+  for (const x of [-4.6, 4.6]) {
+    addBox(assemblyMachine, 0.8, 5.2, 1.4, x, 2.6, 0, materials.rust);
+  }
+  const assemblyPress = new THREE.Group();
+  assemblyPress.position.set(0, 3.2, 0);
+  addBox(assemblyPress, 5, 0.58, 2.4, 0, 0, 0, materials.metal);
+  addBox(assemblyPress, 0.42, 2.4, 0.5, 0, -1.35, 0, materials.rust);
+  assemblyMachine.add(assemblyPress);
+  scene.add(assemblyMachine);
+
+  const assemblyRoute = new THREE.Group();
+  assemblyRoute.position.set(5, 0, 185);
+  addBox(assemblyRoute, 28, 0.35, 7.8, 0, 0.2, 0, materials.rust);
+  for (let z = -3; z <= 3; z += 1.5) {
+    addBox(assemblyRoute, 26, 0.12, 0.16, 0, 0.46, z, materials.metal);
+  }
+  scene.add(assemblyRoute);
+  assemblyRoute.visible = false;
+
+  const mirrorAssembly = new THREE.Group();
+  mirrorAssembly.position.set(-4, 0, 195);
+  addBox(mirrorAssembly, 2.1, 0.32, 1.8, 0, 0.16, 0, materials.darkMetal);
+  const mirrorPanel = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.14, 1.2), mirrorMaterial);
+  mirrorPanel.position.set(0, 1.62, 0);
+  mirrorPanel.rotation.x = -0.62;
+  mirrorAssembly.add(mirrorPanel);
+  addBeam(
+    mirrorAssembly,
+    new THREE.Vector3(0, 0.24, 0),
+    new THREE.Vector3(0, 1.4, 0),
+    0.14,
+    materials.metal
+  );
+  scene.add(mirrorAssembly);
+
+  const collector = new THREE.Group();
+  collector.position.set(7, 0, 198);
+  addBox(collector, 3.8, 0.42, 3.2, 0, 0.21, 0, materials.darkMetal);
+  const collectorCore = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.9, 0),
+    collectorMaterial
+  );
+  collectorCore.position.y = 1.25;
+  collector.add(collectorCore);
+  const collectorRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1.45, 0.1, 5, 12),
+    collectorMaterial
+  );
+  collectorRing.rotation.x = Math.PI / 2;
+  collectorRing.position.y = 1.1;
+  collector.add(collectorRing);
+  scene.add(collector);
+
+  const sunlightBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.6, 12, 6, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xffd88f,
+      transparent: true,
+      opacity: 0.16,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    })
+  );
+  sunlightBeam.position.set(1.5, 4.5, 196.5);
+  sunlightBeam.rotation.z = Math.PI / 2;
+  scene.add(sunlightBeam);
+  sunlightBeam.visible = false;
+
+  const ventObstruction = new THREE.Group();
+  ventObstruction.position.set(4, 0.55, 211);
+  addBox(ventObstruction, 1.15, 0.72, 0.9, 0, 0, 0, materials.rust, 0.3);
+  addBox(ventObstruction, 0.8, 0.32, 0.8, 0.48, 0.34, -0.2, materials.paleConcrete, -0.2);
+  scene.add(ventObstruction);
+  ventObstruction.visible = false;
+
+  const ventFan = new THREE.Group();
+  ventFan.position.set(5, 2.4, 217);
+  const fanHub = new THREE.Mesh(getCylinderGeometry(8), materials.metal);
+  fanHub.scale.set(0.3, 0.3, 0.3);
+  fanHub.rotation.x = Math.PI / 2;
+  ventFan.add(fanHub);
+  for (let index = 0; index < 4; index += 1) {
+    const blade = new THREE.Mesh(BOX, materials.energy);
+    blade.scale.set(0.18, 1.8, 0.12);
+    blade.position.y = 0.92;
+    blade.rotation.z = index * Math.PI / 2;
+    ventFan.add(blade);
+  }
+  scene.add(ventFan);
+
+  const undergroundPassage = new THREE.Group();
+  undergroundPassage.position.set(5, 0, 219);
+  addBox(undergroundPassage, 25, 0.28, 9, 0, 0.14, 0, materials.darkMetal);
+  for (const side of [-1, 1]) {
+    addBox(undergroundPassage, 0.32, 4.8, 9, side * 12, 2.4, 0, materials.metal);
+  }
+  addBox(undergroundPassage, 25, 0.34, 0.28, 0, 4.7, 0, materials.darkMetal);
+  scene.add(undergroundPassage);
+  undergroundPassage.visible = false;
+
+  const origin = new THREE.Group();
+  origin.position.set(5, 0, 229);
+  addBox(origin, 15, 0.72, 12, 0, 0.36, 0, materials.darkMetal);
+  addBox(origin, 9, 0.24, 7.4, 0, 0.84, 0, materials.rust);
+  const originRing = new THREE.Mesh(
+    new THREE.TorusGeometry(3.2, 0.24, 6, 16),
+    originMaterial
+  );
+  originRing.position.set(0, 3.2, 0);
+  originRing.rotation.x = 0.35;
+  origin.add(originRing);
+  const originCore = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(1.5, 1),
+    originMaterial
+  );
+  originCore.position.set(0, 3.2, 0);
+  origin.add(originCore);
+
+  const outcomeGroups = {};
+  const outcomeColors = {
+    restore: 0x81f1dc,
+    destroy: 0x8c7770,
+    guide: 0x86b9ff
+  };
+  for (const [choice, color] of Object.entries(outcomeColors)) {
+    const outcomeGroup = new THREE.Group();
+    const outcomeMaterial = new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 1.8,
+      roughness: 0.3,
+      metalness: 0.42
+    });
+    const outcomeRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.85, 0.08, 5, 12),
+      outcomeMaterial
+    );
+    outcomeRing.position.y = 3.2;
+    outcomeRing.rotation.x = choice === "guide" ? Math.PI / 3 : Math.PI / 2;
+    outcomeGroup.add(outcomeRing);
+    addSphere(outcomeGroup, 0.32, 0, 3.2, 0, outcomeMaterial);
+    outcomeGroup.visible = false;
+    origin.add(outcomeGroup);
+    outcomeGroups[choice] = outcomeGroup;
+  }
+  scene.add(origin);
+  origin.visible = false;
+
+  const wing = new THREE.Group();
+  const wingChildren = scene.children.slice(firstWingChild);
+  for (const child of wingChildren) {
+    scene.remove(child);
+    wing.add(child);
+  }
+  wing.position.x = 17;
+  scene.add(wing);
+  for (const gate of gates) {
+    gate.center.x += wing.position.x;
+  }
+
+  return {
+    checkpoints,
+    gates,
+    wing,
+    bounds: { minX: 6, maxX: 38, minZ: 109, maxZ: 246 },
+    rail: { pin: railPin, worker: railWorker, bridge: railBridge },
+    water: {
+      valve,
+      valveWheel,
+      floodedArea: floodedLowerArea,
+      dryPassage: dryLowerPassage
+    },
+    clock: { group: clockMechanism, rotor: clockRotor, productionLine, productionMotor },
+    gear: {
+      group: gearGroup,
+      conveyor: conveyorSocket,
+      installedGear,
+      assembly: assemblyMachine,
+      press: assemblyPress,
+      route: assemblyRoute
+    },
+    mirror: {
+      group: mirrorAssembly,
+      panel: mirrorPanel,
+      collector,
+      collectorMaterial,
+      sunlightBeam
+    },
+    ventilation: { obstruction: ventObstruction, fan: ventFan, passage: undergroundPassage },
+    origin: {
+      group: origin,
+      core: originCore,
+      ring: originRing,
+      outcomes: outcomeGroups
+    }
+  };
+}
+
 export function createWorld(scene) {
   const materials = createMaterials();
   const random = makeRandom(43821);
@@ -1600,7 +2240,7 @@ export function createWorld(scene) {
   scene.name = "THE FORGOTTEN FACILITY";
   scene.userData.locationName = "THE FORGOTTEN FACILITY";
   scene.background = new THREE.Color(0x899994);
-  scene.fog = new THREE.Fog(0x899994, 38, 180);
+  scene.fog = new THREE.Fog(0x899994, 38, 280);
 
   const hemisphere = new THREE.HemisphereLight(0xc5d5d0, 0x283632, 1.8);
   scene.add(hemisphere);
@@ -1621,10 +2261,11 @@ export function createWorld(scene) {
   scene.add(coolRim);
 
   const groundMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(280, 280),
+    new THREE.PlaneGeometry(320, 480),
     ground
   );
   groundMesh.rotation.x = -Math.PI / 2;
+  groundMesh.position.z = 50;
   groundMesh.receiveShadow = true;
   scene.add(groundMesh);
 
@@ -1632,6 +2273,8 @@ export function createWorld(scene) {
   const route = [
     { x: 0, z: -16 },
     { x: 0, z: 8 },
+    { x: 4, z: 8 },
+    { x: 4, z: 14 },
     { x: 1.5, z: 29 },
     { x: 4.5, z: 52 },
     { x: 7, z: 76 },
@@ -1682,6 +2325,13 @@ export function createWorld(scene) {
   routeMarkerInstances.receiveShadow = false;
   scene.add(routeMarkerInstances);
 
+  addPathSegment(scene, 4.5, 53, -16, 54, 4.4, path);
+  addPathSegment(scene, -16, 54, -16, 94, 4.4, path);
+  addPathSegment(scene, 4.5, 62, -8, 67, 4.2, path);
+  addAreaSign(scene, 12, 0, 10, "START", "#9cf5e8", -Math.PI / 2);
+  addAreaSign(scene, -20.5, 0, 66, "GREENHOUSE", "#a9cf81", Math.PI / 2);
+  addAreaSign(scene, -22.5, 0, 80, "MAINTENANCE", "#e0b07c", Math.PI / 2);
+
   // Ruined factory shells form distant walls around the walkable route.
   buildFactoryShell(scene, materials, -26, 15, 17, 16, 11, 0);
   buildFactoryShell(scene, materials, 28, 30, 19, 18, 13, 1);
@@ -1728,8 +2378,8 @@ export function createWorld(scene) {
   buildTower(scene, materials, -46, 76, 19, 1);
   buildTower(scene, materials, 42, 91, 16, -1);
 
-  addRubbleInstances(scene, materials, random);
-  buildDestination(scene, materials);
+  const rubbleColliders = addRubbleInstances(scene, materials, random);
+  const destination = buildDestination(scene, materials);
 
   // Keep the original relay location so the existing route and interaction range stay familiar.
   const relay = new THREE.Group();
@@ -1791,6 +2441,78 @@ export function createWorld(scene) {
   salvageables.push(futureSalvage, warningEvent.component);
   const exitGate = createExitGate(scene, materials);
   magneticTargets.push(exitGate.latch);
+  const expansion = createExpansionEvents(scene, materials);
+  characters.push(expansion.rail.worker);
+  const chronoAnchors = [chronoAnchor, ...expansion.checkpoints];
+  const colliders = [...rubbleColliders];
+
+  for (const [x, z, width, depth, height] of [
+    [-26, 15, 17, 16, 11],
+    [28, 30, 19, 18, 13],
+    [-34, 55, 20, 17, 14],
+    [32, 68, 18, 17, 12],
+    [-49, 88, 15, 18, 10],
+    [48, 96, 17, 18, 12]
+  ]) {
+    addCollider(colliders, x, z, width / 2, depth / 2, height + 2);
+  }
+
+  for (const [x, z, halfX, halfZ, height] of [
+    [-10.5, 29, 1.8, 1.5, 3.8],
+    [17, 47, 1.8, 1.5, 3.8],
+    [-13, 69, 1.8, 1.5, 3.8],
+    [17, 83, 1.8, 1.5, 3.8]
+  ]) {
+    addCollider(colliders, x, z, halfX, halfZ, height);
+  }
+
+  for (const [x, z, height] of [
+    [-40, 25, 17],
+    [41, 54, 15],
+    [-46, 76, 19],
+    [42, 91, 16]
+  ]) {
+    addCollider(colliders, x, z, 2.4, 2.4, height + 2);
+  }
+
+  for (const salvage of salvageables) {
+    if (salvage.group) {
+      addObjectCollider(colliders, salvage.group, 1.6, 1.35, 4.2);
+    }
+  }
+  addObjectCollider(colliders, futureSalvage.group, 0.9, 0.8, 1.8);
+  addObjectCollider(colliders, relay, 0.85, 0.8, 1.8);
+  addObjectCollider(colliders, seedEvent.waterPipe, 2.4, 0.42, 1.15);
+  addObjectCollider(colliders, seedEvent.tree, 0.9, 0.9, 13.5);
+  addObjectCollider(colliders, warningEvent.machine, 1.7, 1.2, 3.2);
+  addObjectCollider(colliders, upgradeStation, 1.8, 1.5, 2.8);
+  addCollider(colliders, -8.5, 111, 8.5, 11, 1.6, destination);
+  addCollider(colliders, 13.5, 111, 3.5, 11, 1.6, destination);
+  addCollider(colliders, -6, 111, 6, 7.5, 2.8, destination);
+  addCollider(colliders, 11, 111, 1, 7.5, 2.8, destination);
+  addCollider(colliders, 0, 111, 2.6, 2.6, 26, destination);
+
+  addObjectCollider(colliders, expansion.water.valve, 3.3, 0.42, 2.2);
+  addObjectCollider(colliders, expansion.clock.group, 1.3, 1.15, 3.2);
+  addObjectCollider(colliders, expansion.gear.conveyor, 0.75, 0.65, 1.25);
+  addObjectCollider(colliders, expansion.gear.assembly, 0.45, 0.8, 5.2);
+  const assemblyPosition = expansion.gear.assembly.getWorldPosition(
+    new THREE.Vector3()
+  );
+  addCollider(
+    colliders,
+    assemblyPosition.x - 4.6,
+    assemblyPosition.z,
+    0.45,
+    0.8,
+    5.2,
+    expansion.gear.assembly
+  );
+  addObjectCollider(colliders, expansion.mirror.group, 1.2, 1, 1.9);
+  addObjectCollider(colliders, expansion.mirror.collector, 1.9, 1.6, 1.8);
+  addObjectCollider(colliders, expansion.ventilation.obstruction, 0.85, 0.7, 1.8);
+  addObjectCollider(colliders, expansion.ventilation.fan, 1.8, 0.4, 4.2, 0.8);
+  addObjectCollider(colliders, expansion.origin.core, 1.8, 1.8, 5, 1.6);
 
   const worldState = {
     currentTimeline: "FUTURE",
@@ -1807,7 +2529,29 @@ export function createWorld(scene) {
     warningFound: false,
     warningDelivered: false,
     warningFutureSeen: false,
-    warningMachineInspected: false
+    warningMachineInspected: false,
+    railwayPinRecovered: false,
+    railwayPinDelivered: false,
+    railwayFutureSeen: false,
+    railwayCrossed: false,
+    waterValveClosed: false,
+    waterFutureSeen: false,
+    lowerFacilityCrossed: false,
+    clockRestarted: false,
+    productionFutureSeen: false,
+    productionLineCrossed: false,
+    gearRecovered: false,
+    gearInstalled: false,
+    assemblyFutureSeen: false,
+    assemblyRouteCrossed: false,
+    mirrorAligned: false,
+    collectorFutureSeen: false,
+    collectorRouteCrossed: false,
+    ventCleared: false,
+    undergroundFutureSeen: false,
+    undergroundCrossed: false,
+    originDiscovered: false,
+    originChoice: null
   };
 
   return {
@@ -1817,6 +2561,7 @@ export function createWorld(scene) {
     upgradeStation,
     magneticTargets,
     chronoAnchor,
+    chronoAnchors,
     maintenanceClue,
     fuseVisuals: { group: relayFuse },
     seedEvent,
@@ -1827,7 +2572,9 @@ export function createWorld(scene) {
     futureSalvage,
     exitGate: exitGate.gate,
     exitGateTarget: exitGate.latch,
-    exitPosition: new THREE.Vector3(0, 0, 111),
+    exitPosition: new THREE.Vector3(6, 0, 123),
+    expansion,
+    colliders,
     worldState,
     materials,
     lighting: { sun, hemisphere, coolRim },

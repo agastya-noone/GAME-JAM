@@ -11,6 +11,7 @@ import { TimelineSystem } from "./js/timeline.js";
 import { LevelProgression } from "./js/progression.js";
 import { AudioManager } from "./js/audio.js";
 import { CharacterDialogue } from "./js/characters.js";
+import { CollisionWorld } from "./js/collision.js";
 
 const gameElement = document.querySelector("#game");
 const startScreen = document.querySelector("#start-screen");
@@ -37,7 +38,7 @@ function startGame() {
     60,
     window.innerWidth / window.innerHeight,
     0.1,
-    300
+    400
   );
 
   const renderer = new THREE.WebGLRenderer({
@@ -62,6 +63,7 @@ function startGame() {
 
   const world = createWorld(scene);
   const { salvageables, upgradeStation, magneticTargets } = world;
+  const collisions = new CollisionWorld(world.colliders);
   const robot = new Robot();
   scene.add(robot.group);
 
@@ -135,7 +137,8 @@ function startGame() {
       repairPrompt: document.querySelector("#relay-repair-prompt"),
       repairProgressSection: document.querySelector("#relay-repair-progress-section"),
       repairProgressTrack: document.querySelector("#relay-repair-progress-track"),
-      repairProgressBar: document.querySelector("#relay-repair-progress-bar")
+      repairProgressBar: document.querySelector("#relay-repair-progress-bar"),
+      originPanel: document.querySelector("#origin-panel")
     },
     audio
   );
@@ -156,7 +159,15 @@ function startGame() {
       objective: document.querySelector("#objective-text"),
       missionGuidance: document.querySelector("#mission-guidance"),
       missionToast: document.querySelector("#mission-toast"),
-      completeScreen: document.querySelector("#level-complete")
+      completeScreen: document.querySelector("#level-complete"),
+      completeTitle: document.querySelector("#level-complete-title"),
+      completeDescription: document.querySelector("#ending-description"),
+      originPanel: document.querySelector("#origin-panel"),
+      originChoiceButtons: {
+        restore: document.querySelector("#origin-choice-restore"),
+        destroy: document.querySelector("#origin-choice-destroy"),
+        guide: document.querySelector("#origin-choice-guide")
+      }
     },
     audio
   );
@@ -216,6 +227,7 @@ function startGame() {
     gameStarted = true;
     gameElement.classList.add("is-started");
     startScreen.hidden = true;
+    startButton.blur();
     controls.enable();
     audio.handleUserGesture();
   });
@@ -294,8 +306,10 @@ function startGame() {
       const backEdge = gap.centerZ + gap.depth / 2 + 0.45;
       if (robot.group.position.z <= frontEdge && nextZ > frontEdge) {
         nextZ = frontEdge;
+        velocity.z = 0;
       } else if (robot.group.position.z >= backEdge && nextZ < backEdge) {
         nextZ = backEdge;
+        velocity.z = 0;
       }
     }
 
@@ -309,18 +323,77 @@ function startGame() {
       const backEdge = gate.center.z + gate.depth / 2 + 0.45;
       if (robot.group.position.z <= frontEdge && nextZ > frontEdge) {
         nextZ = frontEdge;
+        velocity.z = 0;
       } else if (robot.group.position.z >= backEdge && nextZ < backEdge) {
         nextZ = backEdge;
+        velocity.z = 0;
       }
     }
 
-    robot.group.position.x = nextX;
-    robot.group.position.z = nextZ;
+    for (const expansionGate of world.expansion.gates) {
+      if (expansionGate.open || robot.group.position.y >= expansionGate.height) {
+        continue;
+      }
+
+      const insideExpansionGate =
+        Math.abs(nextX - expansionGate.center.x) <= expansionGate.halfWidth ||
+        Math.abs(robot.group.position.x - expansionGate.center.x) <= expansionGate.halfWidth;
+      if (!insideExpansionGate) {
+        continue;
+      }
+
+      const frontEdge =
+        expansionGate.center.z - expansionGate.depth / 2 - 0.45;
+      const backEdge =
+        expansionGate.center.z + expansionGate.depth / 2 + 0.45;
+      if (robot.group.position.z <= frontEdge && nextZ > frontEdge) {
+        nextZ = frontEdge;
+        velocity.z = 0;
+      } else if (robot.group.position.z >= backEdge && nextZ < backEdge) {
+        nextZ = backEdge;
+        velocity.z = 0;
+      }
+    }
+
+    const resolvedPosition = collisions.resolve(
+      robot.group.position,
+      nextX,
+      nextZ,
+      robot.group.position.y,
+      2.45
+    );
+    robot.group.position.x = resolvedPosition.x;
+    robot.group.position.z = resolvedPosition.z;
+    if (resolvedPosition.blockedX) {
+      velocity.x = 0;
+    }
+    if (resolvedPosition.blockedZ) {
+      velocity.z = 0;
+    }
     robot.group.position.y += verticalSpeed * deltaTime;
 
     // Keep the robot inside the large ground plane and land it on the floor.
-    robot.group.position.x = THREE.MathUtils.clamp(robot.group.position.x, -120, 120);
-    robot.group.position.z = THREE.MathUtils.clamp(robot.group.position.z, -120, 120);
+    robot.group.position.z = THREE.MathUtils.clamp(
+      robot.group.position.z,
+      -120,
+      world.expansion.bounds.maxZ
+    );
+    if (
+      robot.group.position.z >= world.expansion.bounds.minZ &&
+      robot.group.position.z <= world.expansion.bounds.maxZ
+    ) {
+      robot.group.position.x = THREE.MathUtils.clamp(
+        robot.group.position.x,
+        world.expansion.bounds.minX,
+        world.expansion.bounds.maxX
+      );
+    } else {
+      robot.group.position.x = THREE.MathUtils.clamp(
+        robot.group.position.x,
+        -120,
+        120
+      );
+    }
     if (robot.group.position.y <= 0) {
       const landed = !onGround;
       robot.group.position.y = 0;

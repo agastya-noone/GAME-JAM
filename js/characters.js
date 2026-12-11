@@ -1,7 +1,9 @@
 import * as THREE from "three";
 
 const TALK_DISTANCE = 3.2;
-const MISSION_ACTION_STEPS = new Set([1, 3, 6, 11, 12]);
+const MISSION_ACTION_STEPS = new Set([
+  1, 3, 6, 11, 12, 17, 18, 22, 26, 30, 31, 35, 39, 43
+]);
 
 export class CharacterDialogue {
   constructor(robot, controls, world, progression, interactions, elements) {
@@ -128,7 +130,7 @@ export class CharacterDialogue {
     this.elements.dialogueText.textContent = this.getDialogue(character.id);
     this.elements.dialogueTask.textContent = mission
       ? `CURRENT MISSION · ${mission.title}`
-      : "ALL THREE MISSIONS COMPLETE";
+      : "ALL TEN MISSIONS COMPLETE";
     this.elements.dialogue.hidden = false;
     this.dialogueTime = 8;
   }
@@ -157,6 +159,16 @@ export class CharacterDialogue {
         return "The garden disappeared when the factory lost power. Restore the relay first.";
       }
       return "There used to be a garden here. Recover the forgotten seed and plant it in the soil patch.";
+    }
+
+    if (characterId === "rail-worker") {
+      if (state.railwayPinDelivered) {
+        return "That pin is back in place. The railway can connect the far factory wing again.";
+      }
+      if (state.railwayPinRecovered) {
+        return "You found the missing pin. Bring it to me and I can reconnect the track.";
+      }
+      return "The rail junction failed when its locking pin went missing. One small part could reconnect two distant factory wings.";
     }
 
     if (state.warningDelivered) {

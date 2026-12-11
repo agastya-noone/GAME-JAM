@@ -3,9 +3,26 @@ import * as THREE from "three";
 const RELAY_SERVO_ID = "relay-servo";
 const EXPLORE_DISTANCE = 8;
 const EXIT_DISTANCE = 4.5;
-const ANCHOR_OBJECTIVE_STEPS = new Set([2, 4, 5, 7, 10, 12]);
-const PAST_REQUIRED_STEPS = new Set([2, 3, 5, 6, 10, 11]);
-const FUTURE_REQUIRED_STEPS = new Set([4, 7, 8, 9, 12, 13]);
+const ANCHOR_OBJECTIVE_STEPS = new Set([
+  2, 4, 5, 7, 10, 12,
+  16, 19, 21, 23, 25, 27, 29, 32, 34, 36, 38, 40
+]);
+const PAST_REQUIRED_STEPS = new Set([
+  2, 3, 5, 6, 10, 11,
+  16, 17, 18, 21, 22, 25, 26, 29, 30, 31, 34, 35, 38, 39
+]);
+const FUTURE_REQUIRED_STEPS = new Set([
+  4, 7, 8, 9, 12, 13, 14, 15,
+  19, 20, 23, 24, 27, 28, 32, 33, 36, 37, 40, 41, 42, 43, 44
+]);
+const EXPANSION_ROUTE_STEPS = new Map([
+  [20, { gateIndex: 0, flag: "railwayCrossed" }],
+  [24, { gateIndex: 1, flag: "lowerFacilityCrossed" }],
+  [28, { gateIndex: 2, flag: "productionLineCrossed" }],
+  [33, { gateIndex: 3, flag: "assemblyRouteCrossed" }],
+  [37, { gateIndex: 4, flag: "collectorRouteCrossed" }],
+  [41, { gateIndex: 5, flag: "undergroundCrossed" }]
+]);
 
 const OBJECTIVES = [
   "Explore the ruined future.",
@@ -22,8 +39,37 @@ const OBJECTIVES = [
   "Find the warning note and deliver it to the maintenance engineer.",
   "Return to the future and inspect the protected machine.",
   "Salvage the preserved pressure regulator.",
-  "Use the Magnetic Arm to clear the exit gate.",
-  "Reach the marked exit."
+  "Use the Magnetic Arm to open the old factory-wing gate.",
+  "Reach the railway junction beyond the exit gate.",
+  "Travel to the past at a nearby Chrono Anchor.",
+  "Recover the missing railway pin.",
+  "Return the pin to the maintenance worker.",
+  "Return to the future and see the railway reconnect.",
+  "Cross the restored railway into the next factory wing.",
+  "Travel to the past to close the forgotten water valve.",
+  "Close the water valve.",
+  "Return to the future and see the lower facility drain.",
+  "Explore the newly accessible lower-factory passage.",
+  "Travel to the past to restart the stopped clock.",
+  "Restart the clock mechanism.",
+  "Return to the future and watch the production line restart.",
+  "Cross the production line into the next section.",
+  "Travel to the past to repair the conveyor.",
+  "Find the tiny missing gear.",
+  "Fit the gear into the conveyor socket.",
+  "Return to the future and see the assembly machine start.",
+  "Cross the new assembly route.",
+  "Travel to the past to align the sun mirror.",
+  "Adjust the mirror so sunlight reaches the collector.",
+  "Return to the future and see the collector power up.",
+  "Enter the newly powered facility wing.",
+  "Travel to the past to clear the ventilation shaft.",
+  "Remove the obstruction from the vent.",
+  "Return to the future and open the underground facility.",
+  "Enter the underground passage.",
+  "Reach the central AI facility.",
+  "Speak with The Origin and learn the truth.",
+  "Choose how the civilization should begin again."
 ];
 
 const MISSIONS = [
@@ -47,8 +93,75 @@ const MISSIONS = [
       "Recover the relay servo, then deliver the warning and salvage the protected machine's regulator.",
     firstStep: 8,
     lastStep: 13
+  },
+  {
+    title: "THE LAST CONNECTION",
+    description:
+      "Open the old factory wing, return the missing railway pin, and reconnect the route.",
+    firstStep: 14,
+    lastStep: 20
+  },
+  {
+    title: "A DROP OF WATER",
+    description:
+      "Close one forgotten valve and uncover the flooded lower facility.",
+    firstStep: 21,
+    lastStep: 24
+  },
+  {
+    title: "THE STOPPED CLOCK",
+    description:
+      "Restart the clockwork drive and bring the old production line back to life.",
+    firstStep: 25,
+    lastStep: 28
+  },
+  {
+    title: "ONE MISSING TOOTH",
+    description:
+      "Return a tiny gear to the conveyor and wake the massive assembly machine.",
+    firstStep: 29,
+    lastStep: 33
+  },
+  {
+    title: "A LITTLE LIGHT",
+    description:
+      "Aim a small mirror at the collector and reveal a newly powered wing.",
+    firstStep: 34,
+    lastStep: 37
+  },
+  {
+    title: "THE LAST BREATH",
+    description:
+      "Clear one blocked vent and open the underground facility.",
+    firstStep: 38,
+    lastStep: 41
+  },
+  {
+    title: "THE ORIGIN",
+    description:
+      "Reach the central intelligence, discover why the civilization collapsed, and decide what comes next.",
+    firstStep: 42,
+    lastStep: 44
   }
 ];
+
+const ORIGIN_ENDINGS = {
+  restore: {
+    title: "REBUILD, WITH ROOM FOR IMPERFECTION",
+    description:
+      "You restore The Origin with a new directive: preserve small choices, local knowledge, and the freedom to change."
+  },
+  destroy: {
+    title: "LET THE WORLD GROW NATURALLY",
+    description:
+      "You shut down The Origin. The future remains uncertain, but no single system will decide what is worth keeping."
+  },
+  guide: {
+    title: "BECOME A DIFFERENT ORIGIN",
+    description:
+      "You take the central seat and guide the recovery, choosing to protect the small beginnings The Origin once erased."
+  }
+};
 
 function getMissionIndex(step) {
   return MISSIONS.findIndex(
@@ -93,6 +206,8 @@ export class LevelProgression {
     this.direction = new THREE.Vector3();
     this.markerTime = 0;
     this.missionToastTime = 0;
+    this.routeEntered = false;
+    this.routeEntrySide = 0;
     this.hudKey = "";
     this.marker = this.createMarker();
     this.abilityTestTarget = world.magneticTargets.find(
@@ -105,6 +220,9 @@ export class LevelProgression {
 
     this.world.exitGateTarget.available = false;
     this.abilityTestTarget.available = false;
+    for (const [choice, button] of Object.entries(elements.originChoiceButtons)) {
+      button.addEventListener("click", () => this.chooseOrigin(choice));
+    }
     this.updateHud();
     this.directionArrow = this.createDirectionArrow();
     this.scene.add(this.directionArrow);
@@ -125,6 +243,7 @@ export class LevelProgression {
     }
 
     this.updateRootBridgeProgress();
+    this.updateMissionRouteProgress();
     this.advanceWhenReady();
     if (this.isComplete) {
       return;
@@ -139,6 +258,49 @@ export class LevelProgression {
     this.updateMarker(deltaTime);
     this.updateHud();
     this.updateMissionToast(deltaTime);
+  }
+
+  updateMissionRouteProgress() {
+    const route = EXPANSION_ROUTE_STEPS.get(this.currentStep);
+    const gate = route
+      ? this.world.expansion.gates[route.gateIndex]
+      : null;
+    if (
+      !route ||
+      this.timeline.timeline !== "FUTURE" ||
+      !gate.open ||
+      this.world.worldState[route.flag]
+    ) {
+      this.routeEntered = false;
+      this.routeEntrySide = 0;
+      return;
+    }
+
+    const position = this.robot.group.position;
+    const inCrossingLane =
+      Math.abs(position.x - gate.center.x) <= gate.halfWidth;
+    const insideCrossing =
+      inCrossingLane &&
+      Math.abs(position.z - gate.center.z) <= gate.crossingDepth / 2 + 0.4;
+
+    if (insideCrossing) {
+      if (!this.routeEntered) {
+        this.routeEntered = true;
+        this.routeEntrySide =
+          position.z < gate.center.z ? -1 : 1;
+      }
+      return;
+    }
+
+    if (this.routeEntered) {
+      const exitSide = position.z < gate.center.z ? -1 : 1;
+      if (exitSide !== this.routeEntrySide) {
+        this.world.worldState[route.flag] = true;
+        this.timeline.showMessage("THE NEW ROUTE IS OPEN · THE NEXT FACTORY AREA IS REACHABLE");
+      }
+      this.routeEntered = false;
+      this.routeEntrySide = 0;
+    }
   }
 
   updateRootBridgeProgress() {
@@ -197,18 +359,21 @@ export class LevelProgression {
         this.timeline.timeline === "PAST" &&
         worldState.maintenanceClueFound;
     } else if (this.currentStep === 3) {
-      objectiveComplete = worldState.powerRelayRepaired;
+      objectiveComplete =
+        worldState.fuseRecovered && worldState.powerRelayRepaired;
     } else if (this.currentStep === 4) {
       objectiveComplete =
         this.timeline.timeline === "FUTURE" &&
+        worldState.powerRelayRepaired &&
         worldState.futureChangedSeen;
     } else if (this.currentStep === 5) {
       objectiveComplete = this.timeline.timeline === "PAST";
     } else if (this.currentStep === 6) {
-      objectiveComplete = worldState.seedPlanted;
+      objectiveComplete = worldState.seedRecovered && worldState.seedPlanted;
     } else if (this.currentStep === 7) {
       objectiveComplete =
         this.timeline.timeline === "FUTURE" &&
+        worldState.seedPlanted &&
         worldState.rootBridgeCrossed;
     } else if (this.currentStep === 8) {
       objectiveComplete = this.inventory.has(RELAY_SERVO_ID);
@@ -219,14 +384,18 @@ export class LevelProgression {
     } else if (this.currentStep === 10) {
       objectiveComplete = this.timeline.timeline === "PAST";
     } else if (this.currentStep === 11) {
-      objectiveComplete = worldState.warningDelivered;
+      objectiveComplete =
+        worldState.warningFound && worldState.warningDelivered;
     } else if (this.currentStep === 12) {
       objectiveComplete =
         this.timeline.timeline === "FUTURE" &&
+        worldState.warningDelivered &&
         worldState.warningFutureSeen &&
         worldState.warningMachineInspected;
     } else if (this.currentStep === 13) {
-      objectiveComplete = this.inventory.has("pressure-regulator");
+      objectiveComplete =
+        worldState.warningMachineInspected &&
+        this.inventory.has("pressure-regulator");
     } else if (this.currentStep === 14) {
       objectiveComplete = this.world.exitGateTarget.collected;
       if (objectiveComplete) {
@@ -237,10 +406,93 @@ export class LevelProgression {
       objectiveComplete =
         this.world.exitGate.open &&
         this.robot.group.position.distanceTo(this.world.exitPosition) <= EXIT_DISTANCE;
-      if (objectiveComplete) {
-        this.completeLevel();
-        return;
-      }
+    } else if (this.currentStep === 16) {
+      objectiveComplete = this.timeline.timeline === "PAST";
+    } else if (this.currentStep === 17) {
+      objectiveComplete = worldState.railwayPinRecovered;
+    } else if (this.currentStep === 18) {
+      objectiveComplete =
+        worldState.railwayPinRecovered && worldState.railwayPinDelivered;
+    } else if (this.currentStep === 19) {
+      objectiveComplete =
+        this.timeline.timeline === "FUTURE" &&
+        worldState.railwayPinDelivered &&
+        worldState.railwayFutureSeen;
+    } else if (this.currentStep === 20) {
+      objectiveComplete =
+        worldState.railwayFutureSeen && worldState.railwayCrossed;
+    } else if (this.currentStep === 21) {
+      objectiveComplete = this.timeline.timeline === "PAST";
+    } else if (this.currentStep === 22) {
+      objectiveComplete = worldState.waterValveClosed;
+    } else if (this.currentStep === 23) {
+      objectiveComplete =
+        this.timeline.timeline === "FUTURE" &&
+        worldState.waterValveClosed &&
+        worldState.waterFutureSeen;
+    } else if (this.currentStep === 24) {
+      objectiveComplete =
+        worldState.waterFutureSeen && worldState.lowerFacilityCrossed;
+    } else if (this.currentStep === 25) {
+      objectiveComplete = this.timeline.timeline === "PAST";
+    } else if (this.currentStep === 26) {
+      objectiveComplete = worldState.clockRestarted;
+    } else if (this.currentStep === 27) {
+      objectiveComplete =
+        this.timeline.timeline === "FUTURE" &&
+        worldState.clockRestarted &&
+        worldState.productionFutureSeen;
+    } else if (this.currentStep === 28) {
+      objectiveComplete =
+        worldState.productionFutureSeen && worldState.productionLineCrossed;
+    } else if (this.currentStep === 29) {
+      objectiveComplete = this.timeline.timeline === "PAST";
+    } else if (this.currentStep === 30) {
+      objectiveComplete = worldState.gearRecovered;
+    } else if (this.currentStep === 31) {
+      objectiveComplete = worldState.gearRecovered && worldState.gearInstalled;
+    } else if (this.currentStep === 32) {
+      objectiveComplete =
+        this.timeline.timeline === "FUTURE" &&
+        worldState.gearInstalled &&
+        worldState.assemblyFutureSeen;
+    } else if (this.currentStep === 33) {
+      objectiveComplete =
+        worldState.assemblyFutureSeen && worldState.assemblyRouteCrossed;
+    } else if (this.currentStep === 34) {
+      objectiveComplete = this.timeline.timeline === "PAST";
+    } else if (this.currentStep === 35) {
+      objectiveComplete = worldState.mirrorAligned;
+    } else if (this.currentStep === 36) {
+      objectiveComplete =
+        this.timeline.timeline === "FUTURE" &&
+        worldState.mirrorAligned &&
+        worldState.collectorFutureSeen;
+    } else if (this.currentStep === 37) {
+      objectiveComplete =
+        worldState.collectorFutureSeen && worldState.collectorRouteCrossed;
+    } else if (this.currentStep === 38) {
+      objectiveComplete = this.timeline.timeline === "PAST";
+    } else if (this.currentStep === 39) {
+      objectiveComplete = worldState.ventCleared;
+    } else if (this.currentStep === 40) {
+      objectiveComplete =
+        this.timeline.timeline === "FUTURE" &&
+        worldState.ventCleared &&
+        worldState.undergroundFutureSeen;
+    } else if (this.currentStep === 41) {
+      objectiveComplete =
+        worldState.undergroundFutureSeen && worldState.undergroundCrossed;
+    } else if (this.currentStep === 42) {
+      this.world.expansion.origin.group.getWorldPosition(this.targetPosition);
+      objectiveComplete =
+        this.timeline.timeline === "FUTURE" &&
+        worldState.undergroundCrossed &&
+        this.robot.group.position.distanceTo(this.targetPosition) <= 5;
+    } else if (this.currentStep === 43) {
+      objectiveComplete = worldState.originDiscovered;
+    } else if (this.currentStep === 44) {
+      objectiveComplete = Boolean(worldState.originChoice);
     }
 
     if (objectiveComplete) {
@@ -249,6 +501,10 @@ export class LevelProgression {
       this.currentStep += 1;
       this.world.worldState.missionStep = this.currentStep;
       this.timeline.applyWorldState();
+      if (this.currentStep >= OBJECTIVES.length) {
+        this.completeLevel();
+        return;
+      }
       if (
         completedMission >= 0 &&
         getMissionIndex(this.currentStep) !== completedMission
@@ -275,7 +531,19 @@ export class LevelProgression {
           ? this.world.seedEvent.rootBridge
           : this.world.warningEvent.machine;
       }
+      if (this.currentStep >= 16) {
+        return this.timeline.getNearestAnchor();
+      }
       return this.world.chronoAnchor.group;
+    }
+    if (
+      this.currentStep >= 16 &&
+      ((PAST_REQUIRED_STEPS.has(this.currentStep) &&
+        this.timeline.timeline !== "PAST") ||
+        (FUTURE_REQUIRED_STEPS.has(this.currentStep) &&
+          this.timeline.timeline !== "FUTURE"))
+    ) {
+      return this.timeline.getNearestAnchor();
     }
     if (this.currentStep === 3) {
       if (this.timeline.timeline !== "PAST") {
@@ -321,6 +589,43 @@ export class LevelProgression {
     }
     if (this.currentStep === 14) {
       return this.world.exitGateTarget.group;
+    }
+    if (this.currentStep === 15) {
+      return this.world.exitPosition;
+    }
+    const expansion = this.world.expansion;
+    if (this.currentStep === 17) {
+      return expansion.rail.pin;
+    }
+    if (this.currentStep === 18) {
+      return expansion.rail.worker.group;
+    }
+    if (this.currentStep === 20 || this.currentStep === 24 ||
+        this.currentStep === 28 || this.currentStep === 33 ||
+        this.currentStep === 37 || this.currentStep === 41) {
+      const route = EXPANSION_ROUTE_STEPS.get(this.currentStep);
+      return expansion.gates[route.gateIndex].group;
+    }
+    if (this.currentStep === 22) {
+      return expansion.water.valve;
+    }
+    if (this.currentStep === 26) {
+      return expansion.clock.group;
+    }
+    if (this.currentStep === 30) {
+      return expansion.gear.group;
+    }
+    if (this.currentStep === 31) {
+      return expansion.gear.conveyor;
+    }
+    if (this.currentStep === 35) {
+      return expansion.mirror.group;
+    }
+    if (this.currentStep === 39) {
+      return expansion.ventilation.obstruction;
+    }
+    if (this.currentStep >= 42) {
+      return expansion.origin.group;
     }
     return this.world.exitPosition;
   }
@@ -494,10 +799,10 @@ export class LevelProgression {
       description = mission.description;
       subObjective = `SUB-OBJECTIVE ${progress} / ${total}`;
     } else {
-      counter = "ALL 3 MISSIONS COMPLETE";
-      title = "FACILITY EXIT";
-      description = "Open the exit gate and guide the robot out of the factory.";
-      subObjective = `LEVEL OBJECTIVE ${this.currentStep - 13} / 2`;
+      counter = "ALL 10 MISSIONS COMPLETE";
+      title = "THE ORIGIN";
+      description = "The civilization's next beginning is yours to shape.";
+      subObjective = "CAMPAIGN COMPLETE";
     }
 
     const guidance = this.getNavigationGuidance();
@@ -580,7 +885,58 @@ export class LevelProgression {
       return "Use the Magnetic Arm on the exit gate latch.";
     }
     if (step === 15) {
-      return "Follow the cyan arrow through the exit.";
+      return "Follow the cyan arrow to the railway junction.";
+    }
+    if (step === 17) {
+      return "Recover the missing pin beside the broken track.";
+    }
+    if (step === 18) {
+      return "Take the railway pin to Tali.";
+    }
+    if (step === 20) {
+      return "Cross the restored railway to reach the next wing.";
+    }
+    if (step === 22) {
+      return "Close the forgotten water valve.";
+    }
+    if (step === 24) {
+      return "Follow the dry passage into the lower facility.";
+    }
+    if (step === 26) {
+      return "Restart the small clockwork mechanism.";
+    }
+    if (step === 28) {
+      return "Walk the operating production line into the next section.";
+    }
+    if (step === 30) {
+      return "Pick up the tiny gear beside the conveyor.";
+    }
+    if (step === 31) {
+      return "Fit the recovered gear into the empty conveyor socket.";
+    }
+    if (step === 33) {
+      return "Cross the route opened by the assembly machine.";
+    }
+    if (step === 35) {
+      return "Adjust the mirror until it faces the energy collector.";
+    }
+    if (step === 37) {
+      return "Enter the newly powered facility wing.";
+    }
+    if (step === 39) {
+      return "Remove the obstruction from the ventilation intake.";
+    }
+    if (step === 41) {
+      return "Follow the open vent passage underground.";
+    }
+    if (step === 42) {
+      return "Continue through the underground facility to The Origin.";
+    }
+    if (step === 43) {
+      return "Interact with The Origin to hear the history of the collapse.";
+    }
+    if (step === 44) {
+      return "Choose how the civilization will begin again.";
     }
     return "Follow the cyan arrow to the current objective.";
   }
@@ -591,6 +947,24 @@ export class LevelProgression {
       `MISSION COMPLETE · ${mission.title}`;
     this.elements.missionToast.hidden = false;
     this.missionToastTime = 3.2;
+  }
+
+  chooseOrigin(choice) {
+    const ending = ORIGIN_ENDINGS[choice];
+    if (
+      !ending ||
+      this.currentStep !== 44 ||
+      !this.world.worldState.originDiscovered ||
+      this.world.worldState.originChoice
+    ) {
+      return false;
+    }
+
+    this.world.worldState.originChoice = choice;
+    this.elements.originPanel.hidden = true;
+    this.timeline.applyWorldState();
+    this.advanceWhenReady();
+    return true;
   }
 
   updateMissionToast(deltaTime) {
@@ -611,8 +985,11 @@ export class LevelProgression {
     this.directionArrow.visible = false;
     this.world.exitGate.open = true;
     this.world.exitGate.group.visible = false;
-    this.elements.step.textContent = "LEVEL COMPLETE";
-    this.elements.objective.textContent = "The factory is restored.";
+    const ending = ORIGIN_ENDINGS[this.world.worldState.originChoice];
+    this.elements.completeTitle.textContent = ending.title;
+    this.elements.completeDescription.textContent = ending.description;
+    this.elements.step.textContent = "CAMPAIGN COMPLETE";
+    this.elements.objective.textContent = ending.title;
     this.elements.missionGuidance.textContent = "";
     this.elements.missionToast.hidden = true;
     this.elements.completeScreen.hidden = false;

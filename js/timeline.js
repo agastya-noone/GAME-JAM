@@ -33,6 +33,7 @@ export class TimelineSystem {
     this.lastTimelineHud = null;
     this.lastNearAnchor = null;
     this.lastRepairPercent = -1;
+    this.nearbyAnchor = null;
 
     this.robotPosition = new THREE.Vector3();
     this.anchorPosition = new THREE.Vector3();
@@ -45,7 +46,22 @@ export class TimelineSystem {
     this.notePosition = new THREE.Vector3();
     this.engineerPosition = new THREE.Vector3();
     this.machinePosition = new THREE.Vector3();
+    this.expansionPosition = new THREE.Vector3();
     this.fuseSocketPosition = world.relayVisuals.socketPosition.clone();
+    this.expansionTargets = [
+      { id: "railPin", group: world.expansion.rail.pin, distance: 2.5 },
+      { id: "railWorker", group: world.expansion.rail.worker.group, distance: 3.2 },
+      { id: "waterValve", group: world.expansion.water.valve, distance: 3.2 },
+      { id: "clockMechanism", group: world.expansion.clock.group, distance: 3.2 },
+      { id: "gear", group: world.expansion.gear.group, distance: 2.5 },
+      { id: "conveyor", group: world.expansion.gear.conveyor, distance: 3.2 },
+      { id: "mirror", group: world.expansion.mirror.group, distance: 3.2 },
+      { id: "ventObstruction", group: world.expansion.ventilation.obstruction, distance: 2.8 },
+      { id: "origin", group: world.expansion.origin.group, distance: 4.2 }
+    ];
+    this.expansionNear = Object.fromEntries(
+      this.expansionTargets.map((target) => [target.id, false])
+    );
 
     this.worldState.currentTimeline = this.timeline;
     this.applyTimelineLook();
@@ -58,10 +74,27 @@ export class TimelineSystem {
     this.appliedWorldStateKey = null;
   }
 
+  getNearestAnchor() {
+    let nearest = this.world.chronoAnchor.group;
+    let nearestDistanceSquared = Infinity;
+
+    for (const anchor of this.world.chronoAnchors) {
+      anchor.group.getWorldPosition(this.anchorPosition);
+      const distanceSquared = this.robotPosition.distanceToSquared(
+        this.anchorPosition
+      );
+      if (distanceSquared < nearestDistanceSquared) {
+        nearest = anchor.group;
+        nearestDistanceSquared = distanceSquared;
+      }
+    }
+
+    return nearest;
+  }
+
   update(deltaTime) {
     this.elapsedTime += deltaTime;
     this.robot.group.getWorldPosition(this.robotPosition);
-    this.world.chronoAnchor.group.getWorldPosition(this.anchorPosition);
     this.world.relay.getWorldPosition(this.relayPosition);
     this.world.maintenanceClue.group.getWorldPosition(this.cluePosition);
     this.world.fuseVisuals.group.getWorldPosition(this.fusePosition);
@@ -71,8 +104,17 @@ export class TimelineSystem {
     this.world.warningEvent.engineer.getWorldPosition(this.engineerPosition);
     this.world.warningEvent.machine.getWorldPosition(this.machinePosition);
 
-    const nearAnchor =
-      this.robotPosition.distanceTo(this.anchorPosition) <= ANCHOR_DISTANCE;
+    this.nearbyAnchor = null;
+    let nearestAnchorDistance = ANCHOR_DISTANCE;
+    for (const anchor of this.world.chronoAnchors) {
+      anchor.group.getWorldPosition(this.anchorPosition);
+      const distance = this.robotPosition.distanceTo(this.anchorPosition);
+      if (distance <= nearestAnchorDistance) {
+        this.nearbyAnchor = anchor;
+        nearestAnchorDistance = distance;
+      }
+    }
+    const nearAnchor = this.nearbyAnchor !== null;
     const nearRelay =
       this.robotPosition.distanceTo(this.relayPosition) <= RELAY_DISTANCE;
     const nearClue =
@@ -89,6 +131,12 @@ export class TimelineSystem {
       this.robotPosition.distanceTo(this.engineerPosition) <= EVENT_DISTANCE;
     const nearProtectedMachine =
       this.robotPosition.distanceTo(this.machinePosition) <= MACHINE_DISTANCE;
+    for (const target of this.expansionTargets) {
+      target.group.getWorldPosition(this.expansionPosition);
+      this.expansionNear[target.id] =
+        target.group.visible &&
+        this.robotPosition.distanceTo(this.expansionPosition) <= target.distance;
+    }
 
     if (this.controls.consumeTimelineSwitch()) {
       if (nearAnchor) {
@@ -109,14 +157,20 @@ export class TimelineSystem {
         nearEngineer,
         nearProtectedMachine
       );
+      this.handleExpansionInteraction();
     }
     this.updateFuseInstallation(deltaTime, nearRelay);
 
-    const anchor = this.world.chronoAnchor;
-    anchor.glowMaterial.emissiveIntensity = nearAnchor
-      ? 2.1 + Math.sin(this.elapsedTime * 4) * 0.35
-      : 1.1;
-    anchor.light.intensity = nearAnchor ? 2 : 1.2;
+    for (const anchor of this.world.chronoAnchors) {
+      if (!anchor.light) {
+        continue;
+      }
+      const isNearby = anchor === this.nearbyAnchor;
+      anchor.glowMaterial.emissiveIntensity = isNearby
+        ? 2.1 + Math.sin(this.elapsedTime * 4) * 0.35
+        : 1.1;
+      anchor.light.intensity = isNearby ? 2 : 1.2;
+    }
     this.world.seedEvent.seedGlowMaterial.emissiveIntensity =
       nearSeed ? 1.5 + Math.sin(this.elapsedTime * 5) * 0.45 : 0.45;
     this.world.warningEvent.noteGlowMaterial.emissiveIntensity =
@@ -132,6 +186,18 @@ export class TimelineSystem {
     ) {
       this.world.warningEvent.rotor.rotation.z += deltaTime * 1.1;
     }
+    const expansion = this.world.expansion;
+    if (this.worldState.clockRestarted && this.timeline === TIMELINE_FUTURE) {
+      expansion.clock.rotor.rotation.z += deltaTime * 0.8;
+      expansion.clock.productionMotor.rotation.x += deltaTime * 1.4;
+    }
+    if (this.worldState.gearInstalled && this.timeline === TIMELINE_FUTURE) {
+      expansion.gear.press.position.y =
+        3.2 + Math.sin(this.elapsedTime * 2.2) * 0.18;
+    }
+    if (this.worldState.undergroundFutureSeen && this.timeline === TIMELINE_FUTURE) {
+      expansion.ventilation.fan.rotation.z += deltaTime * 1.8;
+    }
     this.updateRelayFeedback(nearRelay);
 
     this.updateHud(
@@ -143,7 +209,8 @@ export class TimelineSystem {
       nearSoil,
       nearNote,
       nearEngineer,
-      nearProtectedMachine
+      nearProtectedMachine,
+      this.expansionNear
     );
     this.updateMessages(deltaTime);
   }
@@ -179,6 +246,7 @@ export class TimelineSystem {
     if (this.timeline === TIMELINE_FUTURE && this.worldState.warningDelivered) {
       this.worldState.warningFutureSeen = true;
     }
+    const expansionChange = this.markExpansionConsequences();
 
     this.applyTimelineLook();
     this.applyWorldState();
@@ -192,6 +260,8 @@ export class TimelineSystem {
 
     if (warningJustChanged) {
       this.showMessage("THE WARNING WAS HEARD · THE PRESSURE MACHINE SURVIVED");
+    } else if (expansionChange) {
+      this.showMessage(expansionChange);
     } else if (this.timeline === TIMELINE_FUTURE) {
       this.showMessage(this.worldState.powerRelayRepaired
         ? "THE FUTURE CHANGED · FACTORY POWER RESTORED"
@@ -201,6 +271,29 @@ export class TimelineSystem {
         ? "PAST · THE CORRECTED RELAY IS PRESERVED"
         : "PAST · BEFORE THE FACTORY WENT DARK");
     }
+  }
+
+  markExpansionConsequences() {
+    if (this.timeline !== TIMELINE_FUTURE) {
+      return "";
+    }
+
+    const consequences = [
+      ["railwayPinDelivered", "railwayFutureSeen", "THE RAILWAY RECONNECTS · THE FAR FACTORY WING IS OPEN"],
+      ["waterValveClosed", "waterFutureSeen", "THE FLOODED LOWER FACILITY DRAINS · A PASSAGE OPENS"],
+      ["clockRestarted", "productionFutureSeen", "THE PRODUCTION LINE STARTS · THE NEXT SECTION IS REACHABLE"],
+      ["gearInstalled", "assemblyFutureSeen", "THE ASSEMBLY MACHINE STARTS · A NEW ROUTE OPENS"],
+      ["mirrorAligned", "collectorFutureSeen", "SUNLIGHT REACHES THE COLLECTOR · THE POWERED WING OPENS"],
+      ["ventCleared", "undergroundFutureSeen", "THE VENTILATION CLEARS · THE UNDERGROUND ACCESS OPENS"]
+    ];
+
+    for (const [actionKey, consequenceKey, message] of consequences) {
+      if (this.worldState[actionKey] && !this.worldState[consequenceKey]) {
+        this.worldState[consequenceKey] = true;
+        return message;
+      }
+    }
+    return "";
   }
 
   handleInteraction(
@@ -328,6 +421,113 @@ export class TimelineSystem {
     }
   }
 
+  handleExpansionInteraction() {
+    const step = this.progression?.currentStep;
+    const state = this.worldState;
+    const expansion = this.world.expansion;
+
+    if (this.timeline === TIMELINE_PAST && step === 17 && this.expansionNear.railPin && !state.railwayPinRecovered) {
+      const pin = expansion.rail.pin;
+      this.robot.attachToPart("rightArm", pin);
+      pin.position.set(0, -0.78, 0.3);
+      pin.rotation.set(0, 0, 0);
+      state.railwayPinRecovered = true;
+      this.audio?.play("fusePickup");
+      this.showMessage("RAILWAY PIN RECOVERED · RETURN IT TO TALI");
+      this.applyWorldState();
+      return;
+    }
+
+    if (
+      this.timeline === TIMELINE_PAST &&
+      step === 18 &&
+      this.expansionNear.railWorker &&
+      state.railwayPinRecovered &&
+      !state.railwayPinDelivered
+    ) {
+      const pin = expansion.rail.pin;
+      this.robot.removeAttachment("rightArm", pin);
+      expansion.rail.worker.group.add(pin);
+      pin.position.set(0, 0.94, 0.36);
+      state.railwayPinDelivered = true;
+      this.audio?.play("relayRepair");
+      this.showMessage("TALI FITS THE PIN · THE RAILWAY CAN BE RESTORED");
+      this.applyWorldState();
+      return;
+    }
+
+    if (this.timeline === TIMELINE_PAST && step === 22 && this.expansionNear.waterValve && !state.waterValveClosed) {
+      state.waterValveClosed = true;
+      expansion.water.valveWheel.rotation.z = Math.PI / 2;
+      this.audio?.play("relayRepair");
+      this.showMessage("THE FORGOTTEN VALVE IS CLOSED");
+      this.applyWorldState();
+      return;
+    }
+
+    if (this.timeline === TIMELINE_PAST && step === 26 && this.expansionNear.clockMechanism && !state.clockRestarted) {
+      state.clockRestarted = true;
+      this.audio?.play("relayRepair");
+      this.showMessage("THE CLOCKWORK TURNS AGAIN");
+      this.applyWorldState();
+      return;
+    }
+
+    if (this.timeline === TIMELINE_PAST && step === 30 && this.expansionNear.gear && !state.gearRecovered) {
+      const gear = expansion.gear.group;
+      this.robot.attachToPart("rightArm", gear);
+      gear.position.set(0, -0.78, 0.3);
+      gear.rotation.set(0, 0, 0);
+      state.gearRecovered = true;
+      this.audio?.play("fusePickup");
+      this.showMessage("TINY GEAR RECOVERED · FIT IT INTO THE CONVEYOR");
+      this.applyWorldState();
+      return;
+    }
+
+    if (
+      this.timeline === TIMELINE_PAST &&
+      step === 31 &&
+      this.expansionNear.conveyor &&
+      state.gearRecovered &&
+      !state.gearInstalled
+    ) {
+      const gear = expansion.gear.group;
+      this.robot.removeAttachment("rightArm", gear);
+      expansion.gear.conveyor.add(gear);
+      gear.position.set(0, 0.42, 0);
+      state.gearInstalled = true;
+      this.audio?.play("relayRepair");
+      this.showMessage("THE GEAR FITS · THE CONVEYOR IS READY");
+      this.applyWorldState();
+      return;
+    }
+
+    if (this.timeline === TIMELINE_PAST && step === 35 && this.expansionNear.mirror && !state.mirrorAligned) {
+      state.mirrorAligned = true;
+      expansion.mirror.panel.rotation.x = 0;
+      this.audio?.play("relayRepair");
+      this.showMessage("THE MIRROR CATCHES THE SUNLIGHT");
+      this.applyWorldState();
+      return;
+    }
+
+    if (this.timeline === TIMELINE_PAST && step === 39 && this.expansionNear.ventObstruction && !state.ventCleared) {
+      state.ventCleared = true;
+      this.audio?.play("salvage");
+      this.showMessage("THE VENT IS CLEAR · AIR CAN REACH THE LOWER SHAFT");
+      this.applyWorldState();
+      return;
+    }
+
+    if (this.timeline === TIMELINE_FUTURE && step === 43 && this.expansionNear.origin && !state.originDiscovered) {
+      state.originDiscovered = true;
+      this.elements.originPanel.hidden = false;
+      this.showMessage("THE ORIGIN AWAKENS · THE HISTORY OF THE FACILITY UNFOLDS");
+      this.applyWorldState();
+    }
+  }
+
   recoverFuse() {
     const fuse = this.world.fuseVisuals.group;
     this.robot.attachToPart("rightArm", fuse);
@@ -403,7 +603,7 @@ export class TimelineSystem {
     this.scene.background.setHex(skyColor);
     this.scene.fog.color.setHex(skyColor);
     this.scene.fog.near = isPast ? 52 : 36;
-    this.scene.fog.far = isPast ? 220 : 170;
+    this.scene.fog.far = isPast ? 300 : 270;
 
     const palette = isPast
       ? {
@@ -448,6 +648,28 @@ export class TimelineSystem {
       this.worldState.warningDelivered,
       this.worldState.warningFutureSeen,
       this.worldState.warningMachineInspected,
+      this.worldState.railwayPinRecovered,
+      this.worldState.railwayPinDelivered,
+      this.worldState.railwayFutureSeen,
+      this.worldState.railwayCrossed,
+      this.worldState.waterValveClosed,
+      this.worldState.waterFutureSeen,
+      this.worldState.lowerFacilityCrossed,
+      this.worldState.clockRestarted,
+      this.worldState.productionFutureSeen,
+      this.worldState.productionLineCrossed,
+      this.worldState.gearRecovered,
+      this.worldState.gearInstalled,
+      this.worldState.assemblyFutureSeen,
+      this.worldState.assemblyRouteCrossed,
+      this.worldState.mirrorAligned,
+      this.worldState.collectorFutureSeen,
+      this.worldState.collectorRouteCrossed,
+      this.worldState.ventCleared,
+      this.worldState.undergroundFutureSeen,
+      this.worldState.undergroundCrossed,
+      this.worldState.originDiscovered,
+      this.worldState.originChoice,
       this.world.futureSalvage.collected,
       this.world.warningEvent.component.collected,
       this.progression?.currentStep ?? -1
@@ -537,6 +759,72 @@ export class TimelineSystem {
       !isPast &&
       !warningEvent.component.collected;
     warningEvent.component.group.visible = warningEvent.component.available;
+
+    const expansion = this.world.expansion;
+    const step = this.progression?.currentStep;
+    expansion.rail.pin.visible =
+      (isPast && step === 17 && !this.worldState.railwayPinRecovered) ||
+      (this.worldState.railwayPinRecovered &&
+        !this.worldState.railwayPinDelivered) ||
+      (isPast && step === 18 && this.worldState.railwayPinDelivered);
+    expansion.rail.worker.group.visible =
+      isPast && step === 18 && !this.worldState.railwayPinDelivered;
+    expansion.rail.bridge.visible =
+      !isPast && this.worldState.railwayFutureSeen;
+
+    expansion.water.valve.visible =
+      isPast && step === 22 && !this.worldState.waterValveClosed;
+    expansion.water.floodedArea.visible =
+      !(this.worldState.waterFutureSeen && !isPast);
+    expansion.water.dryPassage.visible =
+      this.worldState.waterFutureSeen && !isPast;
+
+    expansion.clock.group.visible = true;
+    expansion.clock.productionLine.visible =
+      this.worldState.productionFutureSeen && !isPast;
+
+    expansion.gear.group.visible =
+      (isPast && step === 30 && !this.worldState.gearRecovered) ||
+      (this.worldState.gearRecovered && !this.worldState.gearInstalled);
+    expansion.gear.conveyor.visible =
+      (isPast && step === 31) ||
+      (this.worldState.assemblyFutureSeen && !isPast);
+    expansion.gear.installedGear.visible = this.worldState.gearInstalled;
+    expansion.gear.route.visible =
+      this.worldState.assemblyFutureSeen && !isPast;
+
+    expansion.mirror.group.visible =
+      isPast && step === 35 && !this.worldState.mirrorAligned;
+    expansion.mirror.collector.visible = !isPast;
+    expansion.mirror.collectorMaterial.emissiveIntensity =
+      this.worldState.collectorFutureSeen && !isPast ? 2.2 : 0.04;
+    expansion.mirror.sunlightBeam.visible =
+      this.worldState.collectorFutureSeen && !isPast;
+
+    expansion.ventilation.obstruction.visible =
+      isPast && step === 39 && !this.worldState.ventCleared;
+    expansion.ventilation.fan.visible = !isPast;
+    expansion.ventilation.passage.visible =
+      this.worldState.undergroundFutureSeen && !isPast;
+
+    const gateFlags = [
+      this.worldState.railwayFutureSeen,
+      this.worldState.waterFutureSeen,
+      this.worldState.productionFutureSeen,
+      this.worldState.assemblyFutureSeen,
+      this.worldState.collectorFutureSeen,
+      this.worldState.undergroundFutureSeen
+    ];
+    expansion.gates.forEach((gate, index) => {
+      gate.open = gateFlags[index] && !isPast;
+      gate.closedPanel.visible = !gate.open;
+    });
+
+    expansion.origin.group.visible =
+      !isPast && step >= 42;
+    for (const [choice, group] of Object.entries(expansion.origin.outcomes)) {
+      group.visible = this.worldState.originChoice === choice;
+    }
     this.appliedWorldStateKey = worldStateKey;
   }
 
@@ -564,7 +852,8 @@ export class TimelineSystem {
     nearSoil = false,
     nearNote = false,
     nearEngineer = false,
-    nearProtectedMachine = false
+    nearProtectedMachine = false,
+    expansionNear = {}
   ) {
     const step = this.progression?.currentStep;
     if (this.lastTimelineHud !== this.timeline) {
@@ -710,6 +999,16 @@ export class TimelineSystem {
       panelPrompt = "The relay is working.";
     }
 
+    if (!prompt && !panelTitle) {
+      const eventPrompt = this.getExpansionPrompt(step, expansionNear);
+      if (eventPrompt) {
+        prompt = eventPrompt.prompt;
+        panelTitle = eventPrompt.title;
+        panelDescription = eventPrompt.description;
+        panelPrompt = eventPrompt.panelPrompt;
+      }
+    }
+
     const hudKey = [
       step,
       this.timeline,
@@ -743,6 +1042,91 @@ export class TimelineSystem {
       );
       this.lastRepairPercent = repairPercent;
     }
+  }
+
+  getExpansionPrompt(step, near) {
+    if (this.timeline === TIMELINE_PAST) {
+      if (step === 17 && near.railPin) {
+        return {
+          prompt: "E  ·  Recover the railway pin",
+          title: "Missing Railway Pin",
+          description: "A small rail pin fell beside the abandoned junction.",
+          panelPrompt: "Press E to pick it up."
+        };
+      }
+      if (step === 18 && near.railWorker && this.worldState.railwayPinRecovered) {
+        return {
+          prompt: "E  ·  Return the pin to Tali",
+          title: "Tali · Rail Crew",
+          description: "Tali can reconnect the broken track with the missing pin.",
+          panelPrompt: "Press E to hand over the railway pin."
+        };
+      }
+      if (step === 22 && near.waterValve) {
+        return {
+          prompt: "E  ·  Close the water valve",
+          title: "Forgotten Water Valve",
+          description: "Closing this valve can stop the water feeding the lower facility.",
+          panelPrompt: "Press E to turn the valve shut."
+        };
+      }
+      if (step === 26 && near.clockMechanism) {
+        return {
+          prompt: "E  ·  Restart the clock mechanism",
+          title: "Stopped Clock",
+          description: "The small clockwork drive is jammed but still repairable.",
+          panelPrompt: "Press E to restart the mechanism."
+        };
+      }
+      if (step === 30 && near.gear) {
+        return {
+          prompt: "E  ·  Recover the missing gear",
+          title: "One Missing Tooth",
+          description: "A tiny gear has fallen beside the silent conveyor.",
+          panelPrompt: "Press E to pick it up."
+        };
+      }
+      if (step === 31 && near.conveyor && this.worldState.gearRecovered) {
+        return {
+          prompt: "E  ·  Return the gear to the conveyor",
+          title: "Conveyor Gear Socket",
+          description: "The recovered gear fits the empty drive socket.",
+          panelPrompt: "Press E to fit the gear into place."
+        };
+      }
+      if (step === 35 && near.mirror) {
+        return {
+          prompt: "E  ·  Adjust the mirror",
+          title: "Sun Mirror",
+          description: "A small angle change can direct sunlight onto the energy collector.",
+          panelPrompt: "Press E to align the mirror."
+        };
+      }
+      if (step === 39 && near.ventObstruction) {
+        return {
+          prompt: "E  ·  Clear the ventilation obstruction",
+          title: "Blocked Vent",
+          description: "Broken panels are stopping airflow into the lower facility.",
+          panelPrompt: "Press E to remove the debris."
+        };
+      }
+      return null;
+    }
+
+    if (
+      this.timeline === TIMELINE_FUTURE &&
+      step === 43 &&
+      near.origin &&
+      !this.worldState.originDiscovered
+    ) {
+      return {
+        prompt: "E  ·  Speak with The Origin",
+        title: "The Origin",
+        description: "The central intelligence is waiting for a final question.",
+        panelPrompt: "Press E to hear the truth."
+      };
+    }
+    return null;
   }
 
   triggerFlash() {

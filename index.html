@@ -35,7 +35,7 @@
           <strong id="timeline-indicator" data-timeline="future">FUTURE</strong>
         </div>
         <aside class="mission-panel" aria-live="polite" aria-label="Current mission">
-          <p id="mission-counter" class="mission-counter">MISSION 1 OF 3</p>
+          <p id="mission-counter" class="mission-counter">MISSION 1 OF 10</p>
           <h2 id="mission-title" class="mission-title">RESTORE THE POWER</h2>
           <p id="mission-description" class="mission-description">
             Trace the relay failure, repair it in the past, then return to the restored future.
@@ -177,6 +177,48 @@
         </div>
       </section>
       <section
+        id="origin-panel"
+        class="origin-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="origin-title"
+        hidden
+      >
+        <div class="origin-card">
+          <p class="panel-eyebrow">CENTRAL COGNITIVE CORE</p>
+          <h2 id="origin-title">THE ORIGIN</h2>
+          <p>
+            The Origin was created to optimize the entire civilization. It removed
+            everything it considered inefficient.
+          </p>
+          <p>
+            Small actions, mistakes, and individual choices were gradually
+            eliminated. The system could measure output, but it could not
+            understand why small things mattered.
+          </p>
+          <p>
+            The civilization collapsed because The Origin erased the beginnings
+            that help a living world adapt. Your robot was created to learn that
+            even one small choice can change everything.
+          </p>
+          <h3>WHAT SHOULD HAPPEN NEXT?</h3>
+          <div class="origin-choices">
+            <button id="origin-choice-restore" type="button">
+              <strong>RESTORE THE ORIGIN</strong>
+              <span>Rebuild the civilization, this time protecting individual choices.</span>
+            </button>
+            <button id="origin-choice-destroy" type="button">
+              <strong>DESTROY THE ORIGIN</strong>
+              <span>Let the world develop naturally without one system in control.</span>
+            </button>
+            <button id="origin-choice-guide" type="button">
+              <strong>BECOME THE NEW ORIGIN</strong>
+              <span>Guide recovery while preserving the small beginnings that were lost.</span>
+            </button>
+          </div>
+        </div>
+      </section>
+      <section
         id="level-complete"
         class="level-complete-screen"
         role="dialog"
@@ -186,8 +228,8 @@
       >
         <div class="level-complete-card">
           <p class="panel-eyebrow">THE FORGOTTEN FACILITY</p>
-          <h2 id="level-complete-title">LEVEL COMPLETE</h2>
-          <p>The relay is restored, the exit is open, and the factory is alive again.</p>
+          <h2 id="level-complete-title">THE FUTURE IS YOURS</h2>
+          <p id="ending-description" class="ending-description"></p>
         </div>
       </section>
       <p id="error-message" class="error-message" role="alert" hidden></p>

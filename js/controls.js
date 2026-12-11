@@ -35,6 +35,13 @@ export class Controls {
       return;
     }
 
+    if (
+      event.target instanceof Element &&
+      event.target.closest("button, input, textarea, select, [contenteditable='true']")
+    ) {
+      return;
+    }
+
     const key = event.key.toLowerCase();
     if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright", "f"].includes(key)) {
       event.preventDefault();
