@@ -29,12 +29,110 @@
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
           <span><kbd>Space</kbd> Jump</span>
           <span><kbd>Mouse</kbd> Look</span>
+          <span><kbd>E</kbd> Interact</span>
+          <span><kbd>Q</kbd> Magnetic ability</span>
+          <span><kbd>F</kbd> Timeline</span>
           <span><kbd>Esc</kbd> Free mouse</span>
         </div>
+        <div class="timeline-badge" aria-label="Current timeline">
+          <span id="chrono-anchor-icon" class="chrono-anchor-icon" aria-hidden="true"></span>
+          <span class="timeline-label">TIMELINE</span>
+          <strong id="timeline-indicator" data-timeline="past">PAST</strong>
+        </div>
         <p id="interaction-hint" class="interaction-hint" aria-live="polite"></p>
+        <section
+          id="relay-repair-panel"
+          class="salvage-panel repair-panel"
+          aria-live="polite"
+          aria-hidden="true"
+          hidden
+        >
+          <p class="panel-eyebrow">PAST EVENT</p>
+          <h2>Broken Power Relay</h2>
+          <p class="salvage-description">
+            A connector is missing from the relay. Restoring it may alter the facility ahead.
+          </p>
+          <p id="relay-repair-prompt" class="salvage-prompt"></p>
+          <div id="relay-repair-progress-section" class="salvage-progress-section" hidden>
+            <div class="progress-label">
+              <span>RESTORING POWER</span>
+              <span>PLEASE WAIT</span>
+            </div>
+            <div
+              id="relay-repair-progress-track"
+              class="salvage-progress-track"
+              role="progressbar"
+              aria-label="Relay repair progress"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+            >
+              <div id="relay-repair-progress-bar" class="salvage-progress-bar"></div>
+            </div>
+          </div>
+        </section>
+        <section id="salvage-panel" class="salvage-panel" aria-live="polite" aria-hidden="true" hidden>
+          <p class="panel-eyebrow">SALVAGE TARGET</p>
+          <h2 id="salvage-name"></h2>
+          <p id="salvage-description" class="salvage-description"></p>
+          <p id="salvage-condition" class="salvage-condition"></p>
+          <p id="salvage-prompt" class="salvage-prompt"></p>
+          <div id="salvage-progress-section" class="salvage-progress-section" hidden>
+            <div class="progress-label">
+              <span>RECOVERING COMPONENT</span>
+              <span>HOLD E</span>
+            </div>
+            <div
+              id="salvage-progress-track"
+              class="salvage-progress-track"
+              role="progressbar"
+              aria-label="Salvage progress"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+            >
+              <div id="salvage-progress-bar" class="salvage-progress-bar"></div>
+            </div>
+          </div>
+        </section>
+        <section
+          id="reconstruction-panel"
+          class="salvage-panel reconstruction-panel"
+          aria-live="polite"
+          aria-hidden="true"
+          hidden
+        >
+          <p class="panel-eyebrow">TEMPORARY WORKSHOP</p>
+          <h2 id="reconstruction-name">Field Reconstruction Station</h2>
+          <p class="salvage-description">
+            Rebuild a robot attachment from recovered facility components.
+          </p>
+          <p id="reconstruction-requirement" class="salvage-condition"></p>
+          <p id="reconstruction-prompt" class="salvage-prompt"></p>
+        </section>
+        <aside class="inventory-panel" aria-label="Collected components">
+          <p class="panel-eyebrow">FIELD INVENTORY</p>
+          <ul id="inventory-items" class="inventory-items"></ul>
+          <div class="upgrade-readout">
+            <p class="panel-eyebrow">ROBOT UPGRADE</p>
+            <p id="equipped-upgrade" class="equipped-upgrade">NO UPGRADE EQUIPPED</p>
+          </div>
+          <div class="magnetic-ability">
+            <span id="magnetic-ability-icon" class="magnetic-icon" aria-hidden="true"></span>
+            <div class="ability-copy">
+              <p class="ability-name">MAGNETIC PULL</p>
+              <p id="magnetic-ability-status" class="ability-status">LOCKED</p>
+            </div>
+            <kbd>Q</kbd>
+          </div>
+          <p id="ability-message" class="ability-message" aria-live="polite" hidden></p>
+        </aside>
+        <p id="salvage-toast" class="salvage-toast" aria-live="polite" hidden></p>
+        <p id="timeline-message" class="timeline-message" aria-live="polite" hidden></p>
         <div class="reticle" aria-hidden="true"></div>
       </section>
 
+      <div id="timeline-flash" class="timeline-flash" aria-hidden="true"></div>
       <p id="error-message" class="error-message" role="alert" hidden></p>
     </main>
   </body>

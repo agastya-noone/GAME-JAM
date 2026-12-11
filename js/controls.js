@@ -4,6 +4,8 @@ export class Controls {
     this.lookX = 0;
     this.lookY = 0;
     this.jumpRequested = false;
+    this.abilityRequested = false;
+    this.timelineSwitchRequested = false;
     this.interactRequested = false;
     this.canvas = canvas;
     this.onPointerLockChange = onPointerLockChange;
@@ -26,7 +28,7 @@ export class Controls {
 
   handleKeyDown(event) {
     const key = event.key.toLowerCase();
-    if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
+    if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright", "f"].includes(key)) {
       event.preventDefault();
     }
 
@@ -35,6 +37,12 @@ export class Controls {
     }
     if (key === "e" && !event.repeat) {
       this.interactRequested = true;
+    }
+    if (key === "q" && !event.repeat) {
+      this.abilityRequested = true;
+    }
+    if (key === "f" && !event.repeat) {
+      this.timelineSwitchRequested = true;
     }
     this.keys.add(key);
   }
@@ -81,7 +89,23 @@ export class Controls {
     return requested;
   }
 
+  consumeAbility() {
+    const requested = this.abilityRequested;
+    this.abilityRequested = false;
+    return requested;
+  }
+
+  consumeTimelineSwitch() {
+    const requested = this.timelineSwitchRequested;
+    this.timelineSwitchRequested = false;
+    return requested;
+  }
+
   isLocked() {
     return document.pointerLockElement === this.canvas;
+  }
+
+  isKeyDown(key) {
+    return this.keys.has(key.toLowerCase());
   }
 }

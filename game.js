@@ -3,6 +3,11 @@ import { Robot } from "./js/robot.js";
 import { FollowCamera } from "./js/camera.js";
 import { createWorld } from "./js/world.js";
 import { Controls } from "./js/controls.js";
+import { Interactions } from "./js/interactions.js";
+import { Inventory } from "./js/inventory.js";
+import { Reconstruction } from "./js/reconstruction.js";
+import { Abilities } from "./js/abilities.js";
+import { TimelineSystem } from "./js/timeline.js";
 
 const gameElement = document.querySelector("#game");
 const messageElement = document.querySelector("#game-message");
@@ -41,7 +46,8 @@ function startGame() {
   renderer.toneMappingExposure = 1.15;
   gameElement.prepend(renderer.domElement);
 
-  const { relayPosition } = createWorld(scene);
+  const world = createWorld(scene);
+  const { salvageables, upgradeStation, magneticTargets } = world;
   const robot = new Robot();
   scene.add(robot.group);
 
@@ -51,6 +57,68 @@ function startGame() {
   const controls = new Controls(renderer.domElement, (isLocked) => {
     messageElement.classList.toggle("is-hidden", isLocked);
   });
+  const inventory = new Inventory(document.querySelector("#inventory-items"));
+  const interactions = new Interactions(
+    scene,
+    robot,
+    controls,
+    inventory,
+    salvageables,
+    {
+      panel: document.querySelector("#salvage-panel"),
+      name: document.querySelector("#salvage-name"),
+      description: document.querySelector("#salvage-description"),
+      condition: document.querySelector("#salvage-condition"),
+      prompt: document.querySelector("#salvage-prompt"),
+      progressSection: document.querySelector("#salvage-progress-section"),
+      progressTrack: document.querySelector("#salvage-progress-track"),
+      progressBar: document.querySelector("#salvage-progress-bar"),
+      toast: document.querySelector("#salvage-toast")
+    }
+  );
+  const reconstruction = new Reconstruction(
+    robot,
+    inventory,
+    controls,
+    upgradeStation,
+    {
+      panel: document.querySelector("#reconstruction-panel"),
+      requirement: document.querySelector("#reconstruction-requirement"),
+      prompt: document.querySelector("#reconstruction-prompt"),
+      upgradeName: document.querySelector("#equipped-upgrade")
+    }
+  );
+  const abilities = new Abilities(
+    scene,
+    robot,
+    controls,
+    inventory,
+    magneticTargets,
+    reconstruction,
+    {
+      icon: document.querySelector("#magnetic-ability-icon"),
+      status: document.querySelector("#magnetic-ability-status"),
+      message: document.querySelector("#ability-message")
+    }
+  );
+  const timeline = new TimelineSystem(
+    scene,
+    robot,
+    controls,
+    world,
+    {
+      indicator: document.querySelector("#timeline-indicator"),
+      anchorIcon: document.querySelector("#chrono-anchor-icon"),
+      prompt: hintElement,
+      message: document.querySelector("#timeline-message"),
+      flash: document.querySelector("#timeline-flash"),
+      repairPanel: document.querySelector("#relay-repair-panel"),
+      repairPrompt: document.querySelector("#relay-repair-prompt"),
+      repairProgressSection: document.querySelector("#relay-repair-progress-section"),
+      repairProgressTrack: document.querySelector("#relay-repair-progress-track"),
+      repairProgressBar: document.querySelector("#relay-repair-progress-bar")
+    }
+  );
 
   const velocity = new THREE.Vector3();
   const moveDirection = new THREE.Vector3();
@@ -61,7 +129,6 @@ function startGame() {
   let verticalSpeed = 0;
   let onGround = true;
   let previousTime = 0;
-  let relayInspected = false;
 
   function resize() {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -118,19 +185,10 @@ function startGame() {
     robot.update(deltaTime, isMoving, moveDirection);
     followCamera.update(deltaTime);
 
-    const distanceToRelay = robot.group.position.distanceTo(relayPosition);
-    const canInspect = distanceToRelay < 3.4;
-    if (canInspect) {
-      if (controls.consumeInteract()) {
-        relayInspected = true;
-      }
-      hintElement.textContent = relayInspected
-        ? "The relay is silent, but a little light remains."
-        : "E  ·  Inspect the damaged relay";
-    } else {
-      controls.consumeInteract();
-      hintElement.textContent = "";
-    }
+    timeline.update(deltaTime);
+    interactions.update(deltaTime);
+    reconstruction.update();
+    abilities.update(deltaTime);
   }
 
   function animate(time) {

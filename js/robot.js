@@ -124,6 +124,59 @@ export class Robot {
       this.group.add(leg);
       this.legs.push(leg);
     }
+
+    // The robot faces +Z, so its right side is the local -X side.
+    this.rightArm = this.arms[0];
+    this.leftArm = this.arms[1];
+    this.rightLeg = this.legs[0];
+    this.leftLeg = this.legs[1];
+    this.parts = {
+      body: this.body,
+      head: this.head,
+      leftArm: this.leftArm,
+      rightArm: this.rightArm,
+      leftLeg: this.leftLeg,
+      rightLeg: this.rightLeg
+    };
+    this.attachments = new Map(
+      Object.keys(this.parts).map((partName) => [partName, new Set()])
+    );
+  }
+
+  attachToPart(partName, attachment) {
+    const part = this.parts[partName];
+    if (!part) {
+      throw new Error(`Unknown robot part: ${partName}`);
+    }
+    if (!(attachment instanceof THREE.Object3D)) {
+      throw new TypeError("Robot attachments must be Three.js objects.");
+    }
+
+    part.add(attachment);
+    this.attachments.get(partName).add(attachment);
+    return attachment;
+  }
+
+  removeAttachment(partName, attachment) {
+    const part = this.parts[partName];
+    const attachedObjects = this.attachments.get(partName);
+    if (!part || !attachedObjects) {
+      throw new Error(`Unknown robot part: ${partName}`);
+    }
+
+    if (attachment) {
+      if (!attachedObjects.delete(attachment)) {
+        return false;
+      }
+      part.remove(attachment);
+      return true;
+    }
+
+    for (const attachedObject of attachedObjects) {
+      part.remove(attachedObject);
+    }
+    attachedObjects.clear();
+    return true;
   }
 
   update(deltaTime, isMoving, moveDirection) {
