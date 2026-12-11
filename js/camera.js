@@ -1,0 +1,42 @@
+import * as THREE from "three";
+
+export class FollowCamera {
+  constructor(camera, target) {
+    this.camera = camera;
+    this.target = target;
+    this.yaw = 0;
+    this.pitch = 0.32;
+    this.distance = 7.2;
+    this.lookHeight = 1.25;
+  }
+
+  rotate(horizontal, vertical) {
+    this.yaw -= horizontal * 0.0025;
+    this.pitch = THREE.MathUtils.clamp(
+      this.pitch - vertical * 0.0022,
+      -0.05,
+      0.95
+    );
+  }
+
+  getForward() {
+    return new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw));
+  }
+
+  update(deltaTime) {
+    const focus = this.target.position.clone();
+    focus.y += this.lookHeight;
+
+    const horizontalDistance = Math.cos(this.pitch) * this.distance;
+    const desiredPosition = new THREE.Vector3(
+      focus.x + Math.sin(this.yaw) * horizontalDistance,
+      focus.y + Math.sin(this.pitch) * this.distance,
+      focus.z - Math.cos(this.yaw) * horizontalDistance
+    );
+    desiredPosition.y = Math.max(0.65, desiredPosition.y);
+
+    const smoothing = 1 - Math.exp(-8 * deltaTime);
+    this.camera.position.lerp(desiredPosition, smoothing);
+    this.camera.lookAt(focus);
+  }
+}
